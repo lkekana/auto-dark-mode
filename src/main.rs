@@ -3,15 +3,16 @@ use std::cell::OnceCell;
 
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSColor, NSFont, NSMenu, NSMenuItem, NSStatusBar, NSTextAlignment,
+    NSBackingStoreType, NSColor, NSFont, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSTextAlignment,
     NSTextField, NSVariableStatusItemLength, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
-    ns_string,
+    NSData, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string,
 };
 
 #[derive(Debug, Default)]
@@ -150,8 +151,8 @@ fn main() {
     let mtm = MainThreadMarker::new().unwrap();
 
     let app = NSApplication::sharedApplication(mtm);
-    let delegate = Delegate::new(mtm);
-    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    // let delegate = Delegate::new(mtm);
+    // app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     // Hide the app icon from the macOS Dock (menu-bar-only app)
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -162,6 +163,20 @@ fn main() {
 
     if let Some(button) = status_item.button(mtm) {
         button.setTitle(ns_string!("Rust"));
+        let png_bytes: &[u8] = include_bytes!("../assets/sun.png");
+        let ns_data = NSData::with_bytes(png_bytes);
+
+        // 2. Initialize NSImage from NSData
+        let image = NSImage::initWithData(NSImage::alloc(), &ns_data)
+            .expect("Failed to decode PNG into NSImage");
+
+        // 3. Configure size (18x18 points is standard for macOS menu bar icons)
+        image.setSize(NSSize::new(18.0, 18.0));
+
+        // Optional: Make it a template image so macOS automatically tints it for Light/Dark mode
+        image.setTemplate(true);
+
+        button.setImage(Some(&image));
     }
 
     // 3. Build the dropdown menu and attach the target/action
