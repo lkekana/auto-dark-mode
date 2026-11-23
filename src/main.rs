@@ -1,96 +1,185 @@
-use eframe::egui::{self, FontId, RichText};
-use eframe::{self, App};
-use muda::*;
-use std::collections::HashMap;
+#![deny(unsafe_op_in_unsafe_fn)]
+use std::cell::OnceCell;
 
-struct CountApp {
-    counter: i32,
-    menu_ids: HashMap<String, MenuId>, // ID mapping for each menu item
-    #[cfg(target_os = "macos")]
-    _menu: Menu, // Keep a reference to the macOS menu object
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
+    NSBackingStoreType, NSColor, NSFont, NSMenu, NSMenuItem, NSStatusBar, NSTextAlignment,
+    NSTextField, NSVariableStatusItemLength, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+};
+use objc2_foundation::{
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize,
+    ns_string,
+};
+
+#[derive(Debug, Default)]
+struct AppDelegateIvars {
+    window: OnceCell<Retained<NSWindow>>,
 }
-impl CountApp {
-    fn new(ctx: &egui::Context) -> Self {
-        // Counter menu items
-        let increment = MenuItem::new("Increment", true, None);
-        let decrement = MenuItem::new("Decrement", true, None);
-        let reset = MenuItem::new("Reset", true, None);
-        // Settings menu items
-        let dark_mode = MenuItem::new("Toggle Dark Mode", true, None);
-        let about = MenuItem::new("About", true, None);
-        let menu_ids = HashMap::from([
-            ("inc".into(), increment.id().clone()),
-            ("dec".into(), decrement.id().clone()),
-            ("reset".into(), reset.id().clone()),
-            ("dark".into(), dark_mode.id().clone()),
-            ("about".into(), about.id().clone()),
-        ]);
-        // Create two top-level menus
-        let counter_menu =
-            Submenu::with_items("Counter", true, &[&increment, &decrement, &reset]).unwrap();
-        let settings_menu = Submenu::with_items("Settings", true, &[&dark_mode, &about]).unwrap();
-        // Add both to the main menu
-        let menu = Menu::with_items(&[&counter_menu, &settings_menu]).unwrap();
-        #[cfg(target_os = "macos")]
-        menu.init_for_nsapp(); // attach to macOS menu bar
-        ctx.request_repaint();
-        Self {
-            counter: 0,
-            menu_ids,
-            #[cfg(target_os = "macos")]
-            _menu: menu,
+
+define_class!(
+    // SAFETY:
+    // - The superclass NSObject does not have any subclassing requirements.
+    // - `Delegate` does not implement `Drop`.
+    #[unsafe(super = NSObject)]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = AppDelegateIvars]
+    struct Delegate;
+
+    // SAFETY: `NSObjectProtocol` has no safety requirements.
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    // SAFETY: `NSApplicationDelegate` has no safety requirements.
+    unsafe impl NSApplicationDelegate for Delegate {
+        // SAFETY: The signature is correct.
+        #[unsafe(method(applicationDidFinishLaunching:))]
+        fn did_finish_launching(&self, notification: &NSNotification) {
+            let mtm = self.mtm();
+
+            let app = unsafe { notification.object() }
+                .unwrap()
+                .downcast::<NSApplication>()
+                .unwrap();
+
+            let text_field = unsafe {
+                let text_field = NSTextField::labelWithString(ns_string!("Hello, World!"), mtm);
+                text_field.setFrame(NSRect::new(
+                    NSPoint::new(5.0, 100.0),
+                    NSSize::new(290.0, 100.0),
+                ));
+                text_field.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
+                    0.0, 0.5, 0.0, 1.0,
+                )));
+                text_field.setAlignment(NSTextAlignment::Center);
+                text_field.setFont(Some(&NSFont::systemFontOfSize(45.0)));
+                text_field.setAutoresizingMask(
+                    NSAutoresizingMaskOptions::ViewWidthSizable
+                        | NSAutoresizingMaskOptions::ViewHeightSizable,
+                );
+                text_field
+            };
+
+            // SAFETY: We disable releasing when closed below.
+            let window = unsafe {
+                NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(mtm),
+                    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 300.0)),
+                    NSWindowStyleMask::Titled
+                        | NSWindowStyleMask::Closable
+                        | NSWindowStyleMask::Miniaturizable
+                        | NSWindowStyleMask::Resizable,
+                    NSBackingStoreType::Buffered,
+                    false,
+                )
+            };
+            // SAFETY: Disable auto-release when closing windows.
+            // This is required when creating `NSWindow` outside a window
+            // controller.
+            unsafe { window.setReleasedWhenClosed(false) };
+
+            // Set various window properties.
+            window.setTitle(ns_string!("A window"));
+            let view = window.contentView().expect("window must have content view");
+            unsafe { view.addSubview(&text_field) };
+            window.center();
+            unsafe { window.setContentMinSize(NSSize::new(300.0, 300.0)) };
+            window.setDelegate(Some(ProtocolObject::from_ref(self)));
+
+            // Show the window.
+            window.makeKeyAndOrderFront(None);
+
+            // Store the window in the delegate.
+            self.ivars().window.set(window).unwrap();
+
+            app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+            // Activate the application.
+            // Required when launching unbundled (as is done with Cargo).
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
         }
     }
-    /// Receive and handle menu events
-    fn handle_menu_events(&mut self, ctx: &egui::Context) {
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == self.menu_ids["inc"] {
-                self.counter += 1;
-            } else if event.id == self.menu_ids["dec"] {
-                self.counter -= 1;
-            } else if event.id == self.menu_ids["reset"] {
-                self.counter = 0;
-            } else {
-                continue;
-            }
-            ctx.request_repaint(); // Request repaint when the counter changes
+
+    // SAFETY: `NSWindowDelegate` has no safety requirements.
+    unsafe impl NSWindowDelegate for Delegate {
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            // Quit the application when the window is closed.
+            unsafe { NSApplication::sharedApplication(self.mtm()).terminate(None) };
         }
     }
-}
-impl App for CountApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // Process any incoming menu events
-        self.handle_menu_events(ctx);
-        // Draw the UI
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Count App");
-            ui.horizontal(|ui| {
-                if ui.button("Increment").clicked() {
-                    self.counter += 1;
-                }
-                if ui.button("Decrement").clicked() {
-                    self.counter -= 1;
-                }
-                if ui.button("Reset").clicked() {
-                    self.counter = 0;
-                }
-            });
-            ui.label(
-                RichText::new(format!("Current Count: {}", self.counter))
-                    .font(FontId::proportional(40.0))
-                    .color(egui::Color32::WHITE),
-            );
-        });
+);
+
+impl Delegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
+        // SAFETY: The signature of `NSObject`'s `init` method is correct.
+        unsafe { msg_send![super(this), init] }
     }
 }
-fn main() -> eframe::Result<()> {
-//     println!("Hello, world!");
-let options = eframe::NativeOptions {
-        ..Default::default()
+
+// Define an Objective-C target class to handle menu item clicks
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ()]
+    struct MenuHandler;
+
+    unsafe impl NSObjectProtocol for MenuHandler {}
+
+    impl MenuHandler {
+        #[unsafe(method(quitApp:))]
+        fn quit_app(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            let app = NSApplication::sharedApplication(mtm);
+            app.terminate(None);
+        }
+    }
+);
+
+impl MenuHandler {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+fn main() {
+    let mtm = MainThreadMarker::new().unwrap();
+
+    let app = NSApplication::sharedApplication(mtm);
+    let delegate = Delegate::new(mtm);
+    app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+
+    // Hide the app icon from the macOS Dock (menu-bar-only app)
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+
+    // 2. Create the status bar item (keep `status_item` in scope so it isn't dropped!)
+    let status_bar = NSStatusBar::systemStatusBar();
+    let status_item = status_bar.statusItemWithLength(NSVariableStatusItemLength);
+
+    if let Some(button) = status_item.button(mtm) {
+        button.setTitle(ns_string!("Rust"));
+    }
+
+    // 3. Build the dropdown menu and attach the target/action
+    let menu = NSMenu::new(mtm);
+    let handler = MenuHandler::new(mtm);
+
+    let quit_item = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            ns_string!("Quit"),
+            Some(sel!(quitApp:)),
+            ns_string!("q"),
+        )
     };
-    eframe::run_native(
-        "Count App",
-        options,
-        Box::new(|cc| Ok(Box::new(CountApp::new(&cc.egui_ctx)))),
-    )
+    unsafe { quit_item.setTarget(Some(&handler)) };
+    menu.addItem(&quit_item);
+
+    status_item.setMenu(Some(&menu));
+
+    app.run();
 }
