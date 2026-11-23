@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData"] }
+objc2-foundation = { version = "0.3.2", features = ["NSString", "NSData", "NSArray", "NSError", "NSRunLoop", "NSDate"] }
 objc2-app-kit = { version = "0.3.2", features = [
     "NSApplication",
     "NSMenu",
@@ -14,4 +14,9 @@ objc2-app-kit = { version = "0.3.2", features = [
     "NSStatusBar",
     "NSStatusBarButton",
     "NSStatusItem",
+] }
+objc2-core-location = { version = "0.3", features = [
+    "CLLocation",
+    "CLLocationManager",
+    "CLLocationManagerDelegate",
 ] }

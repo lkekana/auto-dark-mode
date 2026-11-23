@@ -11,8 +11,12 @@ use objc2_app_kit::{
     NSBackingStoreType, NSColor, NSFont, NSImage, NSMenu, NSMenuItem, NSStatusBar, NSTextAlignment,
     NSTextField, NSVariableStatusItemLength, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
+use objc2_core_location::{
+    CLAuthorizationStatus, CLLocation, CLLocationManager, CLLocationManagerDelegate,
+};
 use objc2_foundation::{
-    NSData, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string,
+    NSArray, NSData, NSDate, NSError, NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect,
+    NSRunLoop, NSSize, ns_string,
 };
 
 #[derive(Debug, Default)]
@@ -137,6 +141,23 @@ define_class!(
             let app = NSApplication::sharedApplication(mtm);
             app.terminate(None);
         }
+
+        #[unsafe(method(requestLocation:))]
+        fn request_location(&self, _sender: Option<&NSObject>) {
+            let mtm = MainThreadMarker::from(self);
+            unsafe {
+                let manager = CLLocationManager::new();
+                let delegate = LocationDelegate::new(mtm);
+
+                // Assign delegate (note: CLLocationManager holds a weak reference, so keep `delegate` alive)
+                let proto = ProtocolObject::from_ref(&*delegate);
+                manager.setDelegate(Some(proto));
+
+                // Request permission and begin updates
+                manager.requestWhenInUseAuthorization();
+                manager.startUpdatingLocation();
+            }
+        }
     }
 );
 
@@ -144,6 +165,88 @@ impl MenuHandler {
     fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(());
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+define_class!(
+    // Must be initialized and run on a thread with an active RunLoop (usually main)
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "RustLocationDelegate"]
+    struct LocationDelegate;
+
+    unsafe impl NSObjectProtocol for LocationDelegate {}
+
+    unsafe impl CLLocationManagerDelegate for LocationDelegate {
+        #[unsafe(method(locationManager:didUpdateLocations:))]
+        fn did_update_locations(
+            &self,
+            manager: &CLLocationManager,
+            locations: &NSArray<CLLocation>,
+        ) {
+            if let Some(location) = locations.lastObject() {
+                unsafe {
+                    let coord = location.coordinate();
+                    println!(
+                        "Latitude: {}, Longitude: {}",
+                        coord.latitude, coord.longitude
+                    );
+
+                    // Stop updates if you only need a single reading
+                    manager.stopUpdatingLocation();
+                }
+            }
+        }
+
+        #[unsafe(method(locationManager:didFailWithError:))]
+        fn did_fail_with_error(&self, _manager: &CLLocationManager, error: &NSError) {
+            eprintln!("Location error: {:?}", error);
+        }
+
+        // #[unsafe(method(locationManager:didChangeAuthorizationStatus::))]
+        // fn did_change_authorization(&self, manager: &CLLocationManager) {
+        //     unsafe {
+        //         // Start requesting location once authorized
+        //         manager.startUpdatingLocation();
+        //     }
+        // }
+        #[unsafe(method(locationManager:didChangeAuthorizationStatus:))]
+        fn did_change_authorization_status(
+            &self,
+            manager: &CLLocationManager,
+            status: CLAuthorizationStatus,
+        ) {
+            unsafe {
+                // Start requesting location once authorized
+                manager.startUpdatingLocation();
+            }
+            self.handle_authorization_change(status);
+        }
+    }
+);
+
+impl LocationDelegate {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+        unsafe { msg_send![Self::alloc(mtm), init] }
+    }
+
+    fn handle_authorization_change(&self, status: CLAuthorizationStatus) {
+        match status {
+            CLAuthorizationStatus::NotDetermined => {
+                println!("Location permission not determined yet.");
+            }
+            CLAuthorizationStatus::Restricted | CLAuthorizationStatus::Denied => {
+                println!("Location permission denied or restricted.");
+            }
+            CLAuthorizationStatus::AuthorizedAlways => {
+                println!("Location permission granted.");
+            }
+            CLAuthorizationStatus::AuthorizedWhenInUse => {
+                println!("Location permission granted for when in use.");
+            }
+
+            _ => {}
+        }
     }
 }
 
@@ -194,7 +297,36 @@ fn main() {
     unsafe { quit_item.setTarget(Some(&handler)) };
     menu.addItem(&quit_item);
 
+    let request_location_item = unsafe {
+        NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            ns_string!("Request Location"),
+            Some(sel!(requestLocation:)),
+            ns_string!("l"),
+        )
+    };
+    unsafe { request_location_item.setTarget(Some(&handler)) };
+    menu.addItem(&request_location_item);
+
     status_item.setMenu(Some(&menu));
+
+    unsafe {
+        let manager = CLLocationManager::new();
+        let delegate = LocationDelegate::new(mtm);
+
+        // Assign delegate (note: CLLocationManager holds a weak reference, so keep `delegate` alive)
+        let proto = ProtocolObject::from_ref(&*delegate);
+        manager.setDelegate(Some(proto));
+
+        // Request permission and begin updates
+        manager.requestWhenInUseAuthorization();
+        manager.startUpdatingLocation();
+
+        // Keep the main RunLoop alive to receive delegate callbacks (for CLI/standalone apps)
+        let run_loop = NSRunLoop::mainRunLoop();
+        let future = NSDate::dateWithTimeIntervalSinceNow(10.0);
+        run_loop.runUntilDate(&future);
+    }
 
     app.run();
 }
