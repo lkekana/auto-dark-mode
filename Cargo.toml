@@ -4,6 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-eframe = "0.32.3"       # Native window + egui integration
-egui   = "0.32.3"       # Immediate mode GUI
-muda   = "0.17.1"       # Cross-platform native menu API
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", features = ["NSString"] }
+objc2-app-kit = { version = "0.3.2", features = [
+    "NSApplication",
+    "NSMenu",
+    "NSMenuItem",
+    "NSRunningApplication",
+    "NSStatusBar",
+    "NSStatusBarButton",
+    "NSStatusItem",
+] }
