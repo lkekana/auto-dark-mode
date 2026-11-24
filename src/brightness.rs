@@ -4,8 +4,9 @@ use chrono::{DateTime, Utc};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, extern_class, extern_methods};
-use objc2_foundation::{NSDate, NSDictionary, NSObjectProtocol, NSString, ns_string, NSNumber};
+use objc2_foundation::{NSDate, NSDictionary, NSNumber, NSObjectProtocol, NSString, ns_string};
 use std::collections::HashMap;
+use std::fmt;
 
 pub struct BrightnessSchedule {
     pub sunrise: Option<DateTime<Utc>>,
@@ -15,6 +16,20 @@ pub struct BrightnessSchedule {
     pub next_sunrise: Option<DateTime<Utc>>,
     pub next_sunset: Option<DateTime<Utc>>,
     pub is_system_daytime: Option<bool>,
+}
+
+impl fmt::Debug for BrightnessSchedule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BrightnessSchedule")
+            .field("sunrise", &self.sunrise)
+            .field("sunset", &self.sunset)
+            .field("previous_sunrise", &self.previous_sunrise)
+            .field("previous_sunset", &self.previous_sunset)
+            .field("next_sunrise", &self.next_sunrise)
+            .field("next_sunset", &self.next_sunset)
+            .field("is_system_daytime", &self.is_system_daytime)
+            .finish()
+    }
 }
 
 // Link the private CoreBrightness framework
@@ -46,18 +61,23 @@ extern_methods!(
 fn nsdate_to_utc(date: Option<Retained<NSDate>>) -> Option<DateTime<Utc>> {
     date.and_then(|d| {
         let time_interval = d.timeIntervalSince1970();
-        
+
         // Reject NaN/inf and NSDate's distantPast/distantFuture sentinels ("no event", polar).
         // distantPast = -62_135_596_800.0, distantFuture = 253_402_300_800.0
-        if !time_interval.is_finite() || time_interval == -62_135_596_800.0 || time_interval == 253_402_300_800.0 {
+        if !time_interval.is_finite()
+            || time_interval == -62_135_596_800.0
+            || time_interval == 253_402_300_800.0
+        {
             return None;
         }
         DateTime::<Utc>::from_timestamp_micros((time_interval * 1_000_000.0).round() as i64)
     })
 }
 
-pub fn get_brightness_schedule() -> Option<BrightnessSchedule> {
-    let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
+pub fn get_brightness_schedule(
+    client: &Retained<BrightnessSystemClient>,
+) -> Option<BrightnessSchedule> {
+    // let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
     let key = ns_string!("BlueLightSunSchedule");
     let Some(prop) = client.copy_property_for_key(key) else {
         eprintln!("Failed to retrieve BlueLightSunSchedule");
@@ -109,7 +129,8 @@ pub fn get_brightness_schedule() -> Option<BrightnessSchedule> {
 
 /// None = "this snapshot cannot decide for `now`" -> refetch / fall back.
 pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool> {
-    let mut events: Vec<(DateTime<Utc>, bool)> = [   // bool: true = sunrise
+    let mut events: Vec<(DateTime<Utc>, bool)> = [
+        // bool: true = sunrise
         (s.previous_sunrise, true),
         (s.previous_sunset, false),
         (s.sunrise, true),
@@ -136,9 +157,9 @@ pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool>
     Some(most_recent_past_event.1) // day if and only if the most recent event is a sunrise
 }
 
-pub fn is_daytime() -> Option<bool> {
+pub fn is_daytime(client: &Retained<BrightnessSystemClient>) -> Option<bool> {
     let now = Utc::now();
-    let schedule = get_brightness_schedule()?;
+    let schedule = get_brightness_schedule(client)?;
 
     if let Some(day) = is_daytime_at(&schedule, now) {
         // Cross-check against the system's own flag (same snapshot, so this catches
@@ -151,6 +172,6 @@ pub fn is_daytime() -> Option<bool> {
         return Some(day);
     }
     // Couldn't decide (stale/malformed): ask once more with a fresh client, then give up.
-    let schedule = get_brightness_schedule()?;
+    let schedule = get_brightness_schedule(client)?;
     is_daytime_at(&schedule, Utc::now())
 }

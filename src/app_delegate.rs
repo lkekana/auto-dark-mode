@@ -1,24 +1,21 @@
 #![deny(unsafe_op_in_unsafe_fn)]
+use crate::state::SharedState;
 use std::cell::OnceCell;
 
 use objc2::rc::Retained;
-use objc2::runtime::{ProtocolObject, NSObject};
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, 
-};
+use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSColor, NSFont, NSTextAlignment,
-    NSTextField, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSBackingStoreType, NSColor, NSFont, NSTextAlignment, NSTextField, NSWindow, NSWindowDelegate,
+    NSWindowStyleMask,
 };
-use objc2_foundation::{
-    NSNotification, NSObjectProtocol, NSPoint, NSRect,
-    NSSize, ns_string, 
-};
+use objc2_foundation::{NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string};
 
 #[derive(Debug, Default)]
-struct AppDelegateIvars {
-    window: OnceCell<Retained<NSWindow>>,
+pub struct AppDelegateIvars {
+    pub window: OnceCell<Retained<NSWindow>>,
+    pub state: SharedState,
 }
 
 define_class!(
@@ -28,7 +25,7 @@ define_class!(
     #[unsafe(super = NSObject)]
     #[thread_kind = MainThreadOnly]
     #[ivars = AppDelegateIvars]
-    struct Delegate;
+    pub struct Delegate;
 
     // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for Delegate {}
@@ -115,8 +112,14 @@ define_class!(
 );
 
 impl Delegate {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
+    pub fn new(mtm: MainThreadMarker, state: SharedState) -> Retained<Self> {
+        // let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
+        // let this = mtm.alloc().set_ivars(AppDelegateIvars { state });
+        let this = mtm.alloc().set_ivars(AppDelegateIvars {
+            window: OnceCell::new(),
+            state,
+        });
+
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
     }

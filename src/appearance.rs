@@ -1,4 +1,4 @@
-use objc2_app_kit::{NSApplication, NSAppearanceNameAqua, NSAppearanceNameDarkAqua};
+use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
 use objc2_foundation::{MainThreadMarker, NSArray};
 
 pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
@@ -8,10 +8,7 @@ pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
 
     // Check if the appearance best matches Dark Aqua or Light Aqua
     unsafe {
-        let names = NSArray::from_slice(&[
-            NSAppearanceNameAqua,
-            NSAppearanceNameDarkAqua,
-        ]);
+        let names = NSArray::from_slice(&[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]);
 
         if let Some(best_match) = appearance.bestMatchFromAppearancesWithNames(&names) {
             println!("Best match appearance: {:?}", best_match);
