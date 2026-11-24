@@ -4,6 +4,7 @@ mod app_delegate;
 mod menu_handler;
 mod location_delegate;
 mod brightness;
+mod appearance;
 
 use objc2::runtime::ProtocolObject ;
 use objc2::{
@@ -107,5 +108,22 @@ fn main() {
     } else {
         println!("Could not determine if it is daytime or nighttime.");
     }
+
+    let dark_mode = appearance::check_dark_mode(mtm);
+        if dark_mode {
+            println!("Dark mode is enabled.");
+        } else {
+            println!("Dark mode is not enabled.");
+        }
+    
+    let mut is_dark = unsafe { appearance::SLSGetAppearanceThemeLegacy().as_bool() };
+    println!("SLS Dark mode: is_dark={}", is_dark);
+    unsafe { appearance::SLSSetAppearanceThemeLegacy( objc2::runtime::Bool::YES ) };
+    // is_dark = unsafe { appearance::SLSGetAppearanceThemeLegacy().as_bool() };
+    // println!("SLS Dark mode after change: is_dark={}", is_dark);
+
+    // std::thread::sleep(std::time::Duration::from_secs(1));
+    // unsafe { appearance::SLSSetAppearanceThemeLegacy( objc2::runtime::Bool::NO ) };
+
     app.run();
 }

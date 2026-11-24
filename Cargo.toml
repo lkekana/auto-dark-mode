@@ -15,6 +15,7 @@ objc2-app-kit = { version = "0.3.2", features = [
     "NSStatusBar",
     "NSStatusBarButton",
     "NSStatusItem",
+    "NSApplication", "NSAppearance"
 ] }
 objc2-core-location = { version = "0.3", features = [
     "CLLocation",
