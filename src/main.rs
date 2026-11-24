@@ -98,5 +98,14 @@ fn main() {
         run_loop.runUntilDate(&future);
     }
 
+    if let Some(daytime) = brightness::is_daytime() {
+        if daytime {
+            println!("It is currently daytime.");
+        } else {
+            println!("It is currently nighttime.");
+        }
+    } else {
+        println!("Could not determine if it is daytime or nighttime.");
+    }
     app.run();
 }
