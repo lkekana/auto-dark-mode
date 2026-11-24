@@ -26,12 +26,20 @@ pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
 unsafe extern "C" {
     pub fn SLSSetAppearanceThemeLegacy(dark: objc2::runtime::Bool);
     pub fn SLSGetAppearanceThemeLegacy() -> objc2::runtime::Bool;
+    pub fn SLSGetAppearanceThemeSwitchesAutomatically() -> objc2::runtime::Bool;
+    pub fn SLSSetAppearanceThemeSwitchesAutomatically(auto: objc2::runtime::Bool);
 }
 
-pub fn check_dark_mode_sys(mtm: MainThreadMarker) -> bool {
+pub fn check_dark_mode_sys() -> bool {
     let is_dark = unsafe { SLSGetAppearanceThemeLegacy().as_bool() };
     println!("SLS Dark mode: is_dark={}", is_dark);
     is_dark
+}
+
+pub fn check_auto_dark_mode_sys() -> bool {
+    let is_auto = unsafe { SLSGetAppearanceThemeSwitchesAutomatically().as_bool() };
+    println!("SLS Auto Dark mode: is_auto={}", is_auto);
+    is_auto
 }
 
 pub fn enable_dark_mode_sys() {
@@ -40,4 +48,12 @@ pub fn enable_dark_mode_sys() {
 
 pub fn disable_dark_mode_sys() {
     unsafe { SLSSetAppearanceThemeLegacy(objc2::runtime::Bool::NO) };
+}
+
+pub fn enable_auto_dark_mode_sys() {
+    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(objc2::runtime::Bool::YES) };
+}
+
+pub fn disable_auto_dark_mode_sys() {
+    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(objc2::runtime::Bool::NO) };
 }

@@ -109,7 +109,7 @@ fn main() {
         println!("Could not determine if it is daytime or nighttime.");
     }
 
-    let dark_mode = appearance::check_dark_mode(mtm);
+    let dark_mode = appearance::check_dark_mode_obj2(mtm);
         if dark_mode {
             println!("Dark mode is enabled.");
         } else {
@@ -118,7 +118,8 @@ fn main() {
     
     let mut is_dark = unsafe { appearance::SLSGetAppearanceThemeLegacy().as_bool() };
     println!("SLS Dark mode: is_dark={}", is_dark);
-    unsafe { appearance::SLSSetAppearanceThemeLegacy( objc2::runtime::Bool::YES ) };
+    println!("SLS Auto Dark mode: is_auto={}", unsafe { appearance::check_auto_dark_mode_sys() });
+    // unsafe { appearance::SLSSetAppearanceThemeLegacy( objc2::runtime::Bool::YES ) };
     // is_dark = unsafe { appearance::SLSGetAppearanceThemeLegacy().as_bool() };
     // println!("SLS Dark mode after change: is_dark={}", is_dark);
 
