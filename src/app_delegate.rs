@@ -1,21 +1,41 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::state::SharedState;
-use std::cell::OnceCell;
+use crate::state::{ScheduleType, SharedState};
+use std::cell::RefCell;
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
+use objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, extern_methods, msg_send, sel,
+};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSColor, NSFont, NSTextAlignment, NSTextField, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask,
+    NSBackingStoreType, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn,
+    NSDatePicker, NSDatePickerElementFlags, NSFont, NSPopUpButton, NSTextAlignment, NSTextField,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSBox, NSBoxType,
 };
-use objc2_foundation::{NSNotification, NSObjectProtocol, NSPoint, NSRect, NSSize, ns_string};
+use objc2_foundation::{
+    NSCalendarUnit, NSDateComponents, NSInteger, NSNotification, NSObjectProtocol, NSPoint, NSRect,
+    NSSize, ns_string,
+};
+
+const WINDOW_WIDTH: f64 = 320.0;
+const WINDOW_HEIGHT: f64 = 210.0;
+const LABEL_X: f64 = 20.0;
+const INPUT_X: f64 = 125.0;
+const INPUT_WIDTH: f64 = 180.0;
+const BUTTON_Y: f64 = 5.0;
+const MODE_ROW_Y: f64 = 170.0;
+const START_ROW_Y: f64 = 95.0;
+const END_ROW_Y: f64 = 60.0;
+const BUTTON_WIDTH: f64 = 120.0;
 
 #[derive(Debug, Default)]
 pub struct AppDelegateIvars {
-    pub window: OnceCell<Retained<NSWindow>>,
+    pub window: RefCell<Option<Retained<NSWindow>>>,
     pub state: SharedState,
+    pub popup: RefCell<Option<Retained<NSPopUpButton>>>,
+    pub start_picker: RefCell<Option<Retained<NSDatePicker>>>,
+    pub end_picker: RefCell<Option<Retained<NSDatePicker>>>,
 }
 
 define_class!(
@@ -42,6 +62,14 @@ define_class!(
         // SAFETY: The signature is correct.
         #[unsafe(method(openConfig:))]
         fn open_configure(&self, _sender: Option<&NSObject>) {
+            let ivars = self.ivars();
+
+            // If window already exists, just bring it to front
+            if let Some(existing_window) = ivars.window.borrow().as_ref() {
+                existing_window.makeKeyAndOrderFront(None);
+                return;
+            }
+
             let mtm = self.mtm();
 
             // let app = { notification.object() }
@@ -50,33 +78,33 @@ define_class!(
             //     .unwrap();
             let app = NSApplication::sharedApplication(mtm);
 
-            let text_field = {
-                let text_field = NSTextField::labelWithString(ns_string!("Hello, World!"), mtm);
-                text_field.setFrame(NSRect::new(
-                    NSPoint::new(5.0, 100.0),
-                    NSSize::new(290.0, 100.0),
-                ));
-                text_field.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
-                    0.0, 0.5, 0.0, 1.0,
-                )));
-                text_field.setAlignment(NSTextAlignment::Center);
-                text_field.setFont(Some(&NSFont::systemFontOfSize(45.0)));
-                text_field.setAutoresizingMask(
-                    NSAutoresizingMaskOptions::ViewWidthSizable
-                        | NSAutoresizingMaskOptions::ViewHeightSizable,
-                );
-                text_field
-            };
+            // let text_field = {
+            //     let text_field = NSTextField::labelWithString(ns_string!("Hello, World!"), mtm);
+            //     text_field.setFrame(NSRect::new(
+            //         NSPoint::new(5.0, 100.0),
+            //         NSSize::new(290.0, 100.0),
+            //     ));
+            //     text_field.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
+            //         0.0, 0.5, 0.0, 1.0,
+            //     )));
+            //     text_field.setAlignment(NSTextAlignment::Center);
+            //     text_field.setFont(Some(&NSFont::systemFontOfSize(45.0)));
+            //     text_field.setAutoresizingMask(
+            //         NSAutoresizingMaskOptions::ViewWidthSizable
+            //             | NSAutoresizingMaskOptions::ViewHeightSizable,
+            //     );
+            //     text_field
+            // };
 
             // SAFETY: We disable releasing when closed below.
+            // Create Window
             let window = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(mtm),
-                    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 300.0)),
+                    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT)),
                     NSWindowStyleMask::Titled
                         | NSWindowStyleMask::Closable
-                        | NSWindowStyleMask::Miniaturizable
-                        | NSWindowStyleMask::Resizable,
+                        | NSWindowStyleMask::Miniaturizable,
                     NSBackingStoreType::Buffered,
                     false,
                 )
@@ -88,19 +116,168 @@ define_class!(
 
             // Set various window properties.
             window.setTitle(ns_string!("Configure"));
-            let view = window.contentView().expect("window must have content view");
-            view.addSubview(&text_field);
             window.center();
-            window.setContentMinSize(NSSize::new(300.0, 300.0));
-            window.setDelegate(Some(ProtocolObject::from_ref(self)));
+            window.setContentMinSize(NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
+
+            let view = window.contentView().expect("window must have content view");
+            let state_borrow = ivars.state.borrow();
+
+            // Schedule Type
+            let schedule_label = NSTextField::labelWithString(ns_string!("Schedule Type:"), mtm);
+            schedule_label.setFrame(NSRect::new(NSPoint::new(LABEL_X - 5.0, MODE_ROW_Y + 4.0), NSSize::new(120.0, 20.0)));
+            view.addSubview(&schedule_label);
+
+            let popup = unsafe {
+                NSPopUpButton::initWithFrame_pullsDown(
+                    NSPopUpButton::alloc(mtm),
+                    NSRect::new(NSPoint::new(INPUT_X, MODE_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
+                    false,
+                )
+            };
+            popup.addItemWithTitle(ns_string!("Sunset to Sunrise"));
+            popup.addItemWithTitle(ns_string!("Sync with Night Shift"));
+            popup.addItemWithTitle(ns_string!("Custom Schedule"));
+            if state_borrow.system_auto_dark_mode {
+                popup.addItemWithTitle(ns_string!("Disabled (System Overrides)"));
+            }
+            else {
+                popup.addItemWithTitle(ns_string!("Disabled"));
+            }
+
+            let current_idx = match state_borrow.schedule_type {
+                ScheduleType::SunsetSunrise => 0,
+                ScheduleType::NightShiftSync => 1,
+                ScheduleType::CustomSchedule => 2,
+                ScheduleType::Disabled => 3,
+            };
+            unsafe {
+                if state_borrow.system_auto_dark_mode {
+                    popup.setEnabled(false);
+                }
+                popup.selectItemAtIndex(current_idx);
+                popup.setTarget(Some(self));
+                popup.setAction(Some(sel!(scheduleTypeChanged:)));
+                view.addSubview(&popup);
+            }
+
+            let custom_schedule_label = NSTextField::labelWithString(ns_string!("Custom Schedule"), mtm);
+            custom_schedule_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, START_ROW_Y + 32.0), NSSize::new(120.0, 20.0)));
+            view.addSubview(&custom_schedule_label);
+
+            let main_box = unsafe {
+                NSBox::initWithFrame(NSBox::alloc(mtm), NSRect::new(NSPoint::new(LABEL_X - 10.0, END_ROW_Y - 15.0), NSSize::new(WINDOW_WIDTH - 20.0, 110.0)))
+            };
+            main_box.setBoxType(NSBoxType::Custom);
+            main_box.setBorderColor(&NSColor::colorWithSRGBRed_green_blue_alpha(0.8, 0.8, 0.8, 1.0));
+            main_box.setBorderWidth(1.0);
+
+            view.addSubview(&main_box);
+
+
+            // Custom Schedule Start Time
+            let custom_schedule_start_label = NSTextField::labelWithString(ns_string!("Start Time:"), mtm);
+            custom_schedule_start_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, START_ROW_Y), NSSize::new(120.0, 20.0)));
+            view.addSubview(&custom_schedule_start_label);
+
+            let start_picker = unsafe {
+                NSDatePicker::initWithFrame(
+                    NSDatePicker::alloc(mtm),
+                    NSRect::new(NSPoint::new(INPUT_X, START_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
+                )
+            };
+            // 12 = NSHourMinuteDatePickerElementFlag (4 for Hour + 8 for Minute)
+            start_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
+            view.addSubview(&start_picker);
+
+            // Custom Schedule End Time
+            let custom_schedule_end_label = NSTextField::labelWithString(ns_string!("End Time:"), mtm);
+            custom_schedule_end_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, END_ROW_Y), NSSize::new(120.0, 20.0)));
+            view.addSubview(&custom_schedule_end_label);
+
+            let end_picker = unsafe {
+                NSDatePicker::initWithFrame(
+                    NSDatePicker::alloc(mtm),
+                    NSRect::new(NSPoint::new(INPUT_X, END_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
+                )
+            };
+            end_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
+            view.addSubview(&end_picker);
+
+            // Initialize DatePickers with current custom schedule or defaults
+            let cal = objc2_foundation::NSCalendar::currentCalendar();
+            if let Some(custom) = state_borrow.custom_schedule {
+                let comps = objc2_foundation::NSDateComponents::new();
+                comps.setHour(custom.start_hour as NSInteger);
+                comps.setMinute(custom.start_minute as NSInteger);
+                if let Some(date) = cal.dateFromComponents(&comps) {
+                    start_picker.setDateValue(&date);
+                }
+
+                let comps_end = objc2_foundation::NSDateComponents::new();
+                comps_end.setHour(custom.end_hour as NSInteger);
+                comps_end.setMinute(custom.end_minute as NSInteger);
+                if let Some(date) = cal.dateFromComponents(&comps_end) {
+                    end_picker.setDateValue(&date);
+                }
+            } else {
+                let comps = objc2_foundation::NSDateComponents::new();
+                comps.setHour(20);
+                comps.setMinute(0);
+                if let Some(date) = cal.dateFromComponents(&comps) {
+                    start_picker.setDateValue(&date);
+                }
+
+                let comps_end = objc2_foundation::NSDateComponents::new();
+                comps_end.setHour(8);
+                comps_end.setMinute(0);
+                if let Some(date) = cal.dateFromComponents(&comps_end) {
+                    end_picker.setDateValue(&date);
+                }
+            }
+
+            let is_custom = state_borrow.schedule_type == ScheduleType::CustomSchedule;
+            start_picker.setEnabled(is_custom);
+            end_picker.setEnabled(is_custom);
+
+            // Save and Cancel Buttons
+            let save_btn = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    ns_string!("Save"),
+                    Some(self),
+                    Some(sel!(saveConfigClicked:)),
+                    mtm,
+                )
+            };
+            save_btn.setFrame(NSRect::new(NSPoint::new(170.0, BUTTON_Y), NSSize::new(BUTTON_WIDTH, 30.0)));
+            save_btn.setKeyEquivalent(ns_string!("\r")); // Enter key
+            view.addSubview(&save_btn);
+
+            let cancel_btn = unsafe {
+                NSButton::buttonWithTitle_target_action(
+                    ns_string!("Cancel"),
+                    Some(self),
+                    Some(sel!(cancelConfigClicked:)),
+                    mtm,
+                )
+            };
+            cancel_btn.setFrame(NSRect::new(NSPoint::new(25.0, BUTTON_Y), NSSize::new(BUTTON_WIDTH, 30.0)));
+            cancel_btn.setKeyEquivalent(ns_string!("\x1b")); // Escape key
+            view.addSubview(&cancel_btn);
+
+            // Store in ivars
+            *ivars.popup.borrow_mut() = Some(popup);
+            *ivars.start_picker.borrow_mut() = Some(start_picker);
+            *ivars.end_picker.borrow_mut() = Some(end_picker);
 
             // Show the window.
             window.makeKeyAndOrderFront(None);
 
             // Store the window in the delegate.
-            self.ivars().window.set(window).unwrap();
+            // self.ivars().window.set(window).unwrap();
 
             // app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+
+            *ivars.window.borrow_mut() = Some(window);
 
             // Activate the application.
             // Required when launching unbundled (as is done with Cargo).
@@ -108,6 +285,68 @@ define_class!(
             app.activateIgnoringOtherApps(true);
 
             // std::mem::forget(window);
+        }
+
+        #[unsafe(method(scheduleTypeChanged:))]
+        fn schedule_type_changed(&self, _sender: Option<&NSObject>) {
+            let ivars = self.ivars();
+            if let Some(popup) = ivars.popup.borrow().as_ref() {
+                let idx = popup.indexOfSelectedItem();
+                let is_custom = (idx == 2);
+                if let Some(start) = ivars.start_picker.borrow().as_ref() {
+                    start.setEnabled(is_custom);
+                }
+                if let Some(end) = ivars.end_picker.borrow().as_ref() {
+                    end.setEnabled(is_custom);
+                }
+            }
+        }
+
+        #[unsafe(method(saveConfigClicked:))]
+        fn save_config_clicked(&self, _sender: Option<&NSObject>) {
+            let ivars = self.ivars();
+            let mut state = ivars.state.borrow_mut();
+
+            if let Some(popup) = ivars.popup.borrow().as_ref() {
+                let idx = popup.indexOfSelectedItem();
+                state.schedule_type = match idx {
+                    0 => ScheduleType::SunsetSunrise,
+                    1 => ScheduleType::NightShiftSync,
+                    2 => ScheduleType::CustomSchedule,
+                    3 => ScheduleType::Disabled,
+                    _ => ScheduleType::SunsetSunrise,
+                };
+            }
+
+            if state.schedule_type == ScheduleType::CustomSchedule {
+                if let (Some(start), Some(end)) = (ivars.start_picker.borrow().as_ref(), ivars.end_picker.borrow().as_ref()) {
+                    let cal = objc2_foundation::NSCalendar::currentCalendar();
+                    // 16 = NSCalendarUnitHour, 32 = NSCalendarUnitMinute
+                    let start_comps = cal.components_fromDate(NSCalendarUnit::from_bits_truncate(16 | 32), &start.dateValue());
+                    let end_comps = cal.components_fromDate(NSCalendarUnit::from_bits_truncate(16 | 32), &end.dateValue());
+
+                    state.custom_schedule = Some(crate::config::CustomSchedule {
+                        start_hour: start_comps.hour() as u8,
+                        start_minute: start_comps.minute() as u8,
+                        end_hour: end_comps.hour() as u8,
+                        end_minute: end_comps.minute() as u8,
+                    });
+                }
+            }
+
+            crate::config::save_config(&ivars.state);
+
+            if let Some(win) = ivars.window.borrow().as_ref() {
+                win.close();
+            }
+        }
+
+        #[unsafe(method(cancelConfigClicked:))]
+        fn cancel_config_clicked(&self, _sender: Option<&NSObject>) {
+            let ivars = self.ivars();
+            if let Some(win) = ivars.window.borrow().as_ref() {
+                win.close();
+            }
         }
     }
 
@@ -118,6 +357,16 @@ define_class!(
         //     // Quit the application when the window is closed.
         //     unsafe { NSApplication::sharedApplication(self.mtm()).terminate(None) };
         // }
+
+        #[unsafe(method(windowWillClose:))]
+        fn window_will_close(&self, _notification: &NSNotification) {
+            // Clear the stored window and controls so they are recreated next time
+            let ivars = self.ivars();
+            *ivars.window.borrow_mut() = None;
+            *ivars.popup.borrow_mut() = None;
+            *ivars.start_picker.borrow_mut() = None;
+            *ivars.end_picker.borrow_mut() = None;
+        }
     }
 );
 
@@ -126,8 +375,11 @@ impl Delegate {
         // let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
         // let this = mtm.alloc().set_ivars(AppDelegateIvars { state });
         let this = mtm.alloc().set_ivars(AppDelegateIvars {
-            window: OnceCell::new(),
+            window: RefCell::new(None),
             state,
+            popup: RefCell::new(None),
+            start_picker: RefCell::new(None),
+            end_picker: RefCell::new(None),
         });
 
         // SAFETY: The signature of `NSObject`'s `init` method is correct.

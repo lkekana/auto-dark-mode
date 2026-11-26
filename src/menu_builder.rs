@@ -21,7 +21,13 @@ pub fn get_next_event_text(state: &AppState) -> String {
 
     if let (Some(schedule), Some(night_shift_info)) = (latest_schedule, night_shift_info) {
         match schedule_type {
-            ScheduleType::Disabled => "Schedule Disabled".to_string(),
+            ScheduleType::Disabled => {
+                if state.system_auto_dark_mode {
+                    "Schedule Disabled: System Appearance is Auto".to_string()
+                } else {
+                    "Schedule Disabled".to_string()
+                }
+            }
 
             ScheduleType::NightShiftSync => {
                 if !night_shift_info.is_enabled
@@ -148,6 +154,7 @@ pub fn build_menu(
 
     let current_schedule_type = shared_state.borrow().schedule_type;
     let night_shift_info = shared_state.borrow().night_shift_info.clone();
+    let system_auto_dark_mode = shared_state.borrow().system_auto_dark_mode;
 
     let sunset_sunrise_mode_toggle = unsafe {
         let item = NSMenuItem::initWithTitle_action_keyEquivalent(
@@ -156,6 +163,9 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
+        if system_auto_dark_mode {
+            item.setEnabled(false);
+        }
         item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::SunsetSunrise as isize);
         item.setState(if current_schedule_type == ScheduleType::SunsetSunrise {
@@ -176,7 +186,8 @@ pub fn build_menu(
         );
         let mut enabled = true;
         if let Some(info) = &night_shift_info {
-            if !info.is_enabled || info.schedule == NightShiftSchedule::Off {
+            if !info.is_enabled || info.schedule == NightShiftSchedule::Off || system_auto_dark_mode
+            {
                 enabled = false;
             }
         } else {
@@ -204,6 +215,9 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
+        if system_auto_dark_mode {
+            item.setEnabled(false);
+        }
         item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::CustomSchedule as isize);
         item.setState(if current_schedule_type == ScheduleType::CustomSchedule {
@@ -222,6 +236,9 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
+        if system_auto_dark_mode {
+            item.setEnabled(false);
+        }
         item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::Disabled as isize);
         item.setState(if current_schedule_type == ScheduleType::Disabled {
@@ -246,9 +263,15 @@ pub fn build_menu(
 
     // Toggle Dark/Light Mode
     let is_dark_mode = shared_state.borrow().is_dark_mode;
+    let system_auto_dark_mode = shared_state.borrow().system_auto_dark_mode;
     let toggle_text = format!(
-        "Toggle {} Mode",
-        if is_dark_mode { "Light" } else { "Dark" }
+        "Toggle {} Mode{}",
+        if is_dark_mode { "Light" } else { "Dark" },
+        if system_auto_dark_mode {
+            " (Override System Auto Mode)"
+        } else {
+            ""
+        }
     );
     let toggle_item_title = NSString::from_str(&toggle_text);
     let toggle_item = unsafe {
@@ -273,6 +296,9 @@ pub fn build_menu(
             ns_string!(","),
         );
         item.setTarget(Some(&delegate));
+        if system_auto_dark_mode {
+            item.setEnabled(false);
+        }
         item
     };
     menu.addItem(&configure_item);

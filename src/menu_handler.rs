@@ -139,6 +139,17 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
     // let mut state = state.borrow_mut();
     let current_dark_mode = state.borrow().is_dark_mode;
     println!("current_dark_mode={}", current_dark_mode);
+    let system_auto_dark_mode = state.borrow().system_auto_dark_mode;
+    if system_auto_dark_mode {
+        println!("System auto dark mode is enabled, we will disable and override it");
+    }
+
+    if system_auto_dark_mode {
+        crate::appearance::disable_auto_dark_mode_sys();
+
+        // set schedule type to SunsetSunrise (default)
+        state.borrow_mut().schedule_type = ScheduleType::SunsetSunrise;
+    }
 
     if current_dark_mode {
         crate::appearance::disable_dark_mode_sys();

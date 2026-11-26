@@ -33,6 +33,7 @@ impl fmt::Display for ScheduleType {
 }
 
 pub struct AppState {
+    pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
@@ -42,7 +43,6 @@ pub struct AppState {
     pub recent_latitude: Option<f64>,
     pub recent_longitude: Option<f64>,
     pub is_dark_mode: bool,
-    pub is_auto_dark_mode: bool,
     pub is_daytime: bool,
     pub location_manager: Retained<CLLocationManager>,
     pub location_delegate: OnceCell<Retained<crate::location_delegate::LocationDelegate>>,
@@ -53,6 +53,7 @@ pub type SharedState = Rc<RefCell<AppState>>;
 impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
+            .field("system_auto_dark_mode", &self.system_auto_dark_mode)
             .field("status_item", &"<non-debug>")
             .field("schedule_type", &self.schedule_type)
             .field("custom_schedule", &self.custom_schedule)
@@ -65,7 +66,6 @@ impl fmt::Debug for AppState {
             .field("recent_latitude", &self.recent_latitude)
             .field("recent_longitude", &self.recent_longitude)
             .field("is_dark_mode", &self.is_dark_mode)
-            .field("is_auto_dark_mode", &self.is_auto_dark_mode)
             .field("is_daytime", &self.is_daytime)
             .field(
                 "location_manager",
@@ -81,6 +81,7 @@ impl fmt::Debug for AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        let system_auto_dark_mode = check_auto_dark_mode_sys();
         let (schedule_type, custom_schedule) = crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
@@ -95,8 +96,13 @@ impl Default for AppState {
         };
         let night_shift_info = get_night_shift_info();
         Self {
+            system_auto_dark_mode,
             status_item: OnceCell::new(),
-            schedule_type,
+            schedule_type: if system_auto_dark_mode {
+                ScheduleType::Disabled
+            } else {
+                schedule_type
+            },
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
@@ -104,7 +110,6 @@ impl Default for AppState {
             recent_latitude: None,
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
-            is_auto_dark_mode: check_auto_dark_mode_sys(),
             is_daytime,
             location_manager: manager,
             location_delegate: OnceCell::new(),
@@ -115,6 +120,7 @@ impl Default for AppState {
 impl AppState {
     pub fn new() -> SharedState {
         println!("Initializing AppState...");
+        let system_auto_dark_mode = check_auto_dark_mode_sys();
         let (schedule_type, custom_schedule) = crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
@@ -129,8 +135,13 @@ impl AppState {
         };
         let night_shift_info = get_night_shift_info();
         Rc::new(RefCell::new(Self {
+            system_auto_dark_mode,
             status_item: OnceCell::new(),
-            schedule_type,
+            schedule_type: if system_auto_dark_mode {
+                ScheduleType::Disabled
+            } else {
+                schedule_type
+            },
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
@@ -138,7 +149,6 @@ impl AppState {
             recent_latitude: None,
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
-            is_auto_dark_mode: check_auto_dark_mode_sys(),
             is_daytime,
             location_manager: manager,
             location_delegate: OnceCell::new(),
