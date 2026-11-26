@@ -1,14 +1,16 @@
 use crate::appearance::{check_auto_dark_mode_sys, check_dark_mode_sys};
-use crate::brightness::{BrightnessSchedule, BrightnessSystemClient, get_brightness_schedule};
+use crate::brightness::{
+    BrightnessSchedule, BrightnessSystemClient, get_brightness_schedule, is_daytime,
+};
+use crate::config::CustomSchedule;
+use crate::night_shift::{NightShiftInfo, get_night_shift_info};
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::NSMenuItem;
+use objc2_app_kit::NSStatusItem;
 use objc2_core_location::CLLocationManager;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::rc::Rc;
-use crate::night_shift::{NightShiftInfo, get_night_shift_info};
-use crate::config::CustomSchedule;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScheduleType {
@@ -31,6 +33,7 @@ impl fmt::Display for ScheduleType {
 }
 
 pub struct AppState {
+    pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
     pub brightness_client: Retained<BrightnessSystemClient>,
@@ -42,6 +45,7 @@ pub struct AppState {
     pub is_auto_dark_mode: bool,
     pub is_daytime: bool,
     pub location_manager: Retained<CLLocationManager>,
+    pub location_delegate: OnceCell<Retained<crate::location_delegate::LocationDelegate>>,
 }
 
 pub type SharedState = Rc<RefCell<AppState>>;
@@ -49,6 +53,7 @@ pub type SharedState = Rc<RefCell<AppState>>;
 impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
+            .field("status_item", &"<non-debug>")
             .field("schedule_type", &self.schedule_type)
             .field("custom_schedule", &self.custom_schedule)
             .field("brightness_client", &"<non-debug>") // Placeholder for non-debug field
@@ -66,6 +71,10 @@ impl fmt::Debug for AppState {
                 "location_manager",
                 &"<non-debug>", // Placeholder for non-debug field
             )
+            .field(
+                "location_delegate",
+                &"<non-debug>", // Placeholder for non-debug field
+            )
             .finish()
     }
 }
@@ -73,26 +82,32 @@ impl fmt::Debug for AppState {
 impl Default for AppState {
     fn default() -> Self {
         let (schedule_type, custom_schedule) = crate::config::load_config();
-        let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
-        let schedule = get_brightness_schedule(&client);
+        let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
+        let schedule = get_brightness_schedule(&brightness_client);
         let manager = unsafe { CLLocationManager::new() };
-        let is_daytime = schedule
-            .as_ref()
-            .and_then(|s| s.is_system_daytime)
-            .unwrap_or(false);
+        let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
+            result
+        } else {
+            schedule
+                .as_ref()
+                .and_then(|s| s.is_system_daytime)
+                .unwrap_or(false)
+        };
         let night_shift_info = get_night_shift_info();
         Self {
+            status_item: OnceCell::new(),
             schedule_type,
             custom_schedule,
-            brightness_client: client,
+            brightness_client,
             latest_brightness_schedule: schedule,
             night_shift_info: night_shift_info,
             recent_latitude: None,
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_auto_dark_mode: check_auto_dark_mode_sys(),
-            is_daytime: is_daytime,
+            is_daytime,
             location_manager: manager,
+            location_delegate: OnceCell::new(),
         }
     }
 }
@@ -101,26 +116,32 @@ impl AppState {
     pub fn new() -> SharedState {
         println!("Initializing AppState...");
         let (schedule_type, custom_schedule) = crate::config::load_config();
-        let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
-        let schedule = get_brightness_schedule(&client);
+        let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
+        let schedule = get_brightness_schedule(&brightness_client);
         let manager = unsafe { CLLocationManager::new() };
-        let is_daytime = schedule
-            .as_ref()
-            .and_then(|s| s.is_system_daytime)
-            .unwrap_or(false);
+        let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
+            result
+        } else {
+            schedule
+                .as_ref()
+                .and_then(|s| s.is_system_daytime)
+                .unwrap_or(false)
+        };
         let night_shift_info = get_night_shift_info();
         Rc::new(RefCell::new(Self {
+            status_item: OnceCell::new(),
             schedule_type,
             custom_schedule,
-            brightness_client: client,
+            brightness_client,
             latest_brightness_schedule: schedule,
             night_shift_info: night_shift_info,
             recent_latitude: None,
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_auto_dark_mode: check_auto_dark_mode_sys(),
-            is_daytime: is_daytime,
+            is_daytime,
             location_manager: manager,
+            location_delegate: OnceCell::new(),
         }))
     }
 }

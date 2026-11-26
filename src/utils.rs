@@ -1,12 +1,7 @@
+use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, sel};
-use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSImage, NSMenu, NSMenuItem, NSStatusBar,
-    NSVariableStatusItemLength,
-};
-use objc2_core_location::CLLocationManager;
-use objc2_foundation::{NSData, NSDate, NSRunLoop, NSSize, ns_string};
+use objc2_app_kit::NSImage;
+use objc2_foundation::{NSData, NSSize};
 
 pub fn load_png_as_nsimage(png_bytes: &[u8]) -> Retained<NSImage> {
     let ns_data = NSData::with_bytes(png_bytes);

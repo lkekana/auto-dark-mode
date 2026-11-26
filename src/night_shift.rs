@@ -76,7 +76,7 @@ pub enum NightShiftSchedule {
     Unknown(i32),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct NightShiftInfo {
     pub is_enabled: bool,
     pub is_active: bool,

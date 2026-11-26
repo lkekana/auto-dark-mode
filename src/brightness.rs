@@ -8,6 +8,7 @@ use objc2_foundation::{NSDate, NSDictionary, NSNumber, NSObjectProtocol, NSStrin
 use std::collections::HashMap;
 use std::fmt;
 
+#[derive(Clone)]
 pub struct BrightnessSchedule {
     pub sunrise: Option<DateTime<Utc>>,
     pub sunset: Option<DateTime<Utc>>,

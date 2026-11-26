@@ -30,17 +30,25 @@ define_class!(
     // SAFETY: `NSObjectProtocol` has no safety requirements.
     unsafe impl NSObjectProtocol for Delegate {}
 
-    // SAFETY: `NSApplicationDelegate` has no safety requirements.
     unsafe impl NSApplicationDelegate for Delegate {
-        // SAFETY: The signature is correct.
         #[unsafe(method(applicationDidFinishLaunching:))]
-        fn did_finish_launching(&self, notification: &NSNotification) {
+        fn did_finish_launching(&self, _notification: &NSNotification) {
+            println!("App finished launching");
+        }
+    }
+
+    // SAFETY: `NSApplicationDelegate` has no safety requirements.
+    impl Delegate {
+        // SAFETY: The signature is correct.
+        #[unsafe(method(openConfig:))]
+        fn open_configure(&self, _sender: Option<&NSObject>) {
             let mtm = self.mtm();
 
-            let app = { notification.object() }
-                .unwrap()
-                .downcast::<NSApplication>()
-                .unwrap();
+            // let app = { notification.object() }
+            //     .unwrap()
+            //     .downcast::<NSApplication>()
+            //     .unwrap();
+            let app = NSApplication::sharedApplication(mtm);
 
             let text_field = {
                 let text_field = NSTextField::labelWithString(ns_string!("Hello, World!"), mtm);
@@ -79,7 +87,7 @@ define_class!(
             unsafe { window.setReleasedWhenClosed(false) };
 
             // Set various window properties.
-            window.setTitle(ns_string!("A window"));
+            window.setTitle(ns_string!("Configure"));
             let view = window.contentView().expect("window must have content view");
             view.addSubview(&text_field);
             window.center();
@@ -92,22 +100,24 @@ define_class!(
             // Store the window in the delegate.
             self.ivars().window.set(window).unwrap();
 
-            app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+            // app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
 
             // Activate the application.
             // Required when launching unbundled (as is done with Cargo).
             #[allow(deprecated)]
             app.activateIgnoringOtherApps(true);
+
+            // std::mem::forget(window);
         }
     }
 
     // SAFETY: `NSWindowDelegate` has no safety requirements.
     unsafe impl NSWindowDelegate for Delegate {
-        #[unsafe(method(windowWillClose:))]
-        fn window_will_close(&self, _notification: &NSNotification) {
-            // Quit the application when the window is closed.
-            unsafe { NSApplication::sharedApplication(self.mtm()).terminate(None) };
-        }
+        // #[unsafe(method(windowWillClose:))]
+        // fn window_will_close(&self, _notification: &NSNotification) {
+        //     // Quit the application when the window is closed.
+        //     unsafe { NSApplication::sharedApplication(self.mtm()).terminate(None) };
+        // }
     }
 );
 

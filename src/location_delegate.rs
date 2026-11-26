@@ -39,7 +39,7 @@ define_class!(
                         coord.latitude, coord.longitude
                     );
 
-                    let mut state = self.ivars().state.borrow_mut();
+                    // let state = self.ivars().state.borrow_mut();
 
                     // Stop updates if you only need a single reading
                     manager.stopUpdatingLocation();
