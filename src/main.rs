@@ -3,6 +3,7 @@
 mod app_delegate;
 mod appearance;
 mod brightness;
+mod config;
 mod location_delegate;
 mod menu_handler;
 mod night_shift;

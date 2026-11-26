@@ -37,10 +37,10 @@ unsafe impl RefEncode for BlueLightStatus {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BlueLightStatus {
-    /// Whether Night Shift is currently active (warming the screen right now)
-    pub active: objc2::runtime::Bool,
     /// Whether Night Shift is enabled (either manually or via a schedule)
     pub enabled: objc2::runtime::Bool,
+    /// Whether Night Shift is currently active (warming the screen right now)
+    pub active: objc2::runtime::Bool,
     /// Whether the sunrise/sunset location data is valid
     pub sun_schedule_permitted: objc2::runtime::Bool,
     /// Schedule mode: 0 = Off, 1 = Sunset to Sunrise, 2 = Custom
