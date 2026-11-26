@@ -5,6 +5,7 @@ mod appearance;
 mod brightness;
 mod location_delegate;
 mod menu_handler;
+mod night_shift;
 mod state;
 mod utils;
 
