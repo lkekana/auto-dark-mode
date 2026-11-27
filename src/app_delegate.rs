@@ -2,20 +2,19 @@
 use crate::state::{ScheduleType, SharedState};
 use std::cell::RefCell;
 
+use chrono::{DateTime, Local, Timelike, Utc};
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, ProtocolObject};
-use objc2::{
-    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, extern_methods, msg_send, sel,
-};
+use objc2::runtime::NSObject;
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSAutoresizingMaskOptions,
-    NSBackingStoreType, NSButton, NSColor, NSControlStateValueOff, NSControlStateValueOn,
-    NSDatePicker, NSDatePickerElementFlags, NSFont, NSPopUpButton, NSTextAlignment, NSTextField,
-    NSWindow, NSWindowDelegate, NSWindowStyleMask, NSBox, NSBoxType,
+    NSAlert, NSAlertStyle, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
+    NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
+    NSControlStateValueOff, NSControlStateValueOn, NSDatePicker, NSDatePickerElementFlags, NSFont,
+    NSPopUpButton, NSTextAlignment, NSTextField, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_foundation::{
-    NSCalendarUnit, NSDateComponents, NSInteger, NSNotification, NSObjectProtocol, NSPoint, NSRect,
-    NSSize, ns_string,
+    NSCalendar, NSCalendarUnit, NSDate, NSDateComponents, NSInteger, NSNotification,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
 };
 
 const WINDOW_WIDTH: f64 = 320.0;
@@ -127,13 +126,12 @@ define_class!(
             schedule_label.setFrame(NSRect::new(NSPoint::new(LABEL_X - 5.0, MODE_ROW_Y + 4.0), NSSize::new(120.0, 20.0)));
             view.addSubview(&schedule_label);
 
-            let popup = unsafe {
-                NSPopUpButton::initWithFrame_pullsDown(
+            let popup = NSPopUpButton::initWithFrame_pullsDown(
                     NSPopUpButton::alloc(mtm),
                     NSRect::new(NSPoint::new(INPUT_X, MODE_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
                     false,
                 )
-            };
+            ;
             popup.addItemWithTitle(ns_string!("Sunset to Sunrise"));
             popup.addItemWithTitle(ns_string!("Sync with Night Shift"));
             popup.addItemWithTitle(ns_string!("Custom Schedule"));
@@ -164,9 +162,8 @@ define_class!(
             custom_schedule_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, START_ROW_Y + 32.0), NSSize::new(120.0, 20.0)));
             view.addSubview(&custom_schedule_label);
 
-            let main_box = unsafe {
-                NSBox::initWithFrame(NSBox::alloc(mtm), NSRect::new(NSPoint::new(LABEL_X - 10.0, END_ROW_Y - 15.0), NSSize::new(WINDOW_WIDTH - 20.0, 110.0)))
-            };
+            let main_box = NSBox::initWithFrame(NSBox::alloc(mtm), NSRect::new(NSPoint::new(LABEL_X - 10.0, END_ROW_Y - 15.0), NSSize::new(WINDOW_WIDTH - 20.0, 110.0)))
+            ;
             main_box.setBoxType(NSBoxType::Custom);
             main_box.setBorderColor(&NSColor::colorWithSRGBRed_green_blue_alpha(0.8, 0.8, 0.8, 1.0));
             main_box.setBorderWidth(1.0);
@@ -179,12 +176,11 @@ define_class!(
             custom_schedule_start_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, START_ROW_Y), NSSize::new(120.0, 20.0)));
             view.addSubview(&custom_schedule_start_label);
 
-            let start_picker = unsafe {
-                NSDatePicker::initWithFrame(
+            let start_picker = NSDatePicker::initWithFrame(
                     NSDatePicker::alloc(mtm),
                     NSRect::new(NSPoint::new(INPUT_X, START_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
                 )
-            };
+            ;
             // 12 = NSHourMinuteDatePickerElementFlag (4 for Hour + 8 for Minute)
             start_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
             view.addSubview(&start_picker);
@@ -194,40 +190,39 @@ define_class!(
             custom_schedule_end_label.setFrame(NSRect::new(NSPoint::new(LABEL_X, END_ROW_Y), NSSize::new(120.0, 20.0)));
             view.addSubview(&custom_schedule_end_label);
 
-            let end_picker = unsafe {
-                NSDatePicker::initWithFrame(
+            let end_picker = NSDatePicker::initWithFrame(
                     NSDatePicker::alloc(mtm),
                     NSRect::new(NSPoint::new(INPUT_X, END_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
                 )
-            };
+            ;
             end_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
             view.addSubview(&end_picker);
 
             // Initialize DatePickers with current custom schedule or defaults
-            let cal = objc2_foundation::NSCalendar::currentCalendar();
+            let cal = NSCalendar::currentCalendar();
             if let Some(custom) = state_borrow.custom_schedule {
-                let comps = objc2_foundation::NSDateComponents::new();
+                let comps = NSDateComponents::new();
                 comps.setHour(custom.start_hour as NSInteger);
                 comps.setMinute(custom.start_minute as NSInteger);
                 if let Some(date) = cal.dateFromComponents(&comps) {
                     start_picker.setDateValue(&date);
                 }
 
-                let comps_end = objc2_foundation::NSDateComponents::new();
+                let comps_end = NSDateComponents::new();
                 comps_end.setHour(custom.end_hour as NSInteger);
                 comps_end.setMinute(custom.end_minute as NSInteger);
                 if let Some(date) = cal.dateFromComponents(&comps_end) {
                     end_picker.setDateValue(&date);
                 }
             } else {
-                let comps = objc2_foundation::NSDateComponents::new();
+                let comps = NSDateComponents::new();
                 comps.setHour(20);
                 comps.setMinute(0);
                 if let Some(date) = cal.dateFromComponents(&comps) {
                     start_picker.setDateValue(&date);
                 }
 
-                let comps_end = objc2_foundation::NSDateComponents::new();
+                let comps_end = NSDateComponents::new();
                 comps_end.setHour(8);
                 comps_end.setMinute(0);
                 if let Some(date) = cal.dateFromComponents(&comps_end) {
@@ -292,7 +287,7 @@ define_class!(
             let ivars = self.ivars();
             if let Some(popup) = ivars.popup.borrow().as_ref() {
                 let idx = popup.indexOfSelectedItem();
-                let is_custom = (idx == 2);
+                let is_custom = idx == 2;
                 if let Some(start) = ivars.start_picker.borrow().as_ref() {
                     start.setEnabled(is_custom);
                 }
@@ -320,21 +315,41 @@ define_class!(
 
             if state.schedule_type == ScheduleType::CustomSchedule {
                 if let (Some(start), Some(end)) = (ivars.start_picker.borrow().as_ref(), ivars.end_picker.borrow().as_ref()) {
-                    let cal = objc2_foundation::NSCalendar::currentCalendar();
-                    // 16 = NSCalendarUnitHour, 32 = NSCalendarUnitMinute
-                    let start_comps = cal.components_fromDate(NSCalendarUnit::from_bits_truncate(16 | 32), &start.dateValue());
-                    let end_comps = cal.components_fromDate(NSCalendarUnit::from_bits_truncate(16 | 32), &end.dateValue());
+                    let mtm = self.mtm();
+                    let cal = NSCalendar::currentCalendar();
+                    println!("Start time: {:?}", start.dateValue());
+                    let start_dt: DateTime<Local> = {
+                        let start_utc = crate::utils::nsdate_to_utc(Some(start.dateValue() ));
+                        if let Some(dt) = start_utc {
+                            dt.with_timezone(&Local)
+                        } else {
+                            show_error_alert(mtm, "Invalid Start Time", "The selected start time is invalid. Please select a valid time.");
+                            return;
+                        }
+                    };
+                    println!("Start time (Local): {:?}", start_dt);
+                    println!("End time: {:?}", end.dateValue());
+                    let end_dt: DateTime<Local> = {
+                        let end_utc = crate::utils::nsdate_to_utc(Some(end.dateValue() ));
+                        if let Some(dt) = end_utc {
+                            dt.with_timezone(&Local)
+                        } else {
+                            show_error_alert(mtm, "Invalid End Time", "The selected end time is invalid. Please select a valid time.");
+                            return;
+                        }
+                    };
+                    println!("End time (Local): {:?}", end_dt);
 
                     state.custom_schedule = Some(crate::config::CustomSchedule {
-                        start_hour: start_comps.hour() as u8,
-                        start_minute: start_comps.minute() as u8,
-                        end_hour: end_comps.hour() as u8,
-                        end_minute: end_comps.minute() as u8,
+                        start_hour: start_dt.hour() as u8,
+                        start_minute: start_dt.minute() as u8,
+                        end_hour: end_dt.hour() as u8,
+                        end_minute: end_dt.minute() as u8,
                     });
                 }
             }
 
-            crate::config::save_config(&ivars.state);
+            crate::config::save_config(&state);
 
             if let Some(win) = ivars.window.borrow().as_ref() {
                 win.close();
@@ -385,4 +400,15 @@ impl Delegate {
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
     }
+}
+
+pub fn show_error_alert(mtm: MainThreadMarker, title: &str, message: &str) {
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Critical);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(ns_string!("OK"));
+
+    // Displays the modal alert and blocks until dismissed
+    alert.runModal();
 }

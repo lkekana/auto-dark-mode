@@ -64,17 +64,6 @@ fn nsdate_to_utc(date: Option<Retained<NSDate>>) -> Option<DateTime<Utc>> {
         let time_interval = d.timeIntervalSince1970();
 
         // Reject NaN/inf and NSDate's distantPast/distantFuture sentinels ("no event", polar).
-        // distantPast = -62_135_596_800.0, distantFuture = 253_402_300_800.0
-        if !time_interval.is_finite()
-            || time_interval == -62_135_596_800.0
-            || time_interval == 253_402_300_800.0
-        {
-            return None;
-        }
-        DateTime::<Utc>::from_timestamp_micros((time_interval * 1_000_000.0).round() as i64)
-    })
-}
-
 pub fn get_brightness_schedule(
     client: &Retained<BrightnessSystemClient>,
 ) -> Option<BrightnessSchedule> {

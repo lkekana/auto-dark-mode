@@ -1,7 +1,8 @@
+use chrono::{DateTime, Utc};
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
-use objc2_foundation::{NSData, NSSize};
+use objc2_foundation::{NSData, NSDate, NSSize};
 
 pub fn load_png_as_nsimage(png_bytes: &[u8]) -> Retained<NSImage> {
     let ns_data = NSData::with_bytes(png_bytes);
@@ -27,4 +28,20 @@ pub fn get_status_bar_icon(is_dark_mode: bool) -> Retained<NSImage> {
     };
 
     load_png_as_nsimage(icon_bytes)
+}
+
+pub fn nsdate_to_utc(date: Option<Retained<NSDate>>) -> Option<DateTime<Utc>> {
+    date.and_then(|d| {
+        let time_interval = d.timeIntervalSince1970();
+
+        // Reject NaN/inf and NSDate's distantPast/distantFuture sentinels ("no event", polar).
+        // distantPast = -62_135_596_800.0, distantFuture = 253_402_300_800.0
+        if !time_interval.is_finite()
+            || time_interval == -62_135_596_800.0
+            || time_interval == 253_402_300_800.0
+        {
+            return None;
+        }
+        DateTime::<Utc>::from_timestamp_micros((time_interval * 1_000_000.0).round() as i64)
+    })
 }
