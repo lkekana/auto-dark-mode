@@ -1,5 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::appearance::toggle_dark_light_mode;
 use crate::location_delegate::LocationDelegate;
 use crate::state::AppState;
 use crate::state::ScheduleType;
@@ -137,41 +138,3 @@ impl MenuHandler {
     }
 }
 
-pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
-    let (current_dark_mode, system_auto_dark_mode) = {
-        let s = state.borrow();
-        (s.is_dark_mode, s.system_auto_dark_mode)
-    };
-
-    if system_auto_dark_mode {
-        println!("System auto dark mode is enabled, we will disable and override it");
-    }
-
-    if system_auto_dark_mode {
-        crate::appearance::disable_auto_dark_mode_sys();
-
-        // set schedule type to SunsetSunrise (default)
-        state.borrow_mut().schedule_type = ScheduleType::SunsetSunrise;
-    }
-
-    if current_dark_mode {
-        crate::appearance::disable_dark_mode_sys();
-    } else {
-        crate::appearance::enable_dark_mode_sys();
-    }
-
-    let new_dark_mode = !current_dark_mode;
-    println!("Toggling dark mode to {}", new_dark_mode);
-    state.borrow_mut().is_dark_mode = new_dark_mode;
-
-    if let Some(mtm) = MainThreadMarker::new() {
-        if let Some(status_item) = state.borrow().status_item.get() {
-            if let Some(button) = status_item.button(mtm) {
-                let image = crate::utils::get_status_bar_icon(new_dark_mode);
-                button.setImage(Some(&image));
-            }
-        }
-    }
-
-    new_dark_mode
-}

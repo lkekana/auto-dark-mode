@@ -1,5 +1,5 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::state::{ScheduleType, SharedState};
+use crate::state::{ScheduleType, SharedState, AppState};
 use std::cell::RefCell;
 
 use chrono::{DateTime, Local, Timelike};
@@ -14,8 +14,9 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{
     NSCalendar, NSCalendarUnit, NSDate, NSDateComponents, NSInteger, NSNotification,
-    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string,
+    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string, NSNotificationCenter
 };
+use objc2_app_kit::NSWorkspaceScreensDidWakeNotification;
 
 const WINDOW_WIDTH: f64 = 320.0;
 const WINDOW_HEIGHT: f64 = 210.0;
@@ -32,9 +33,6 @@ const BUTTON_WIDTH: f64 = 120.0;
 pub struct AppDelegateIvars {
     pub window: RefCell<Option<Retained<NSWindow>>>,
     pub state: SharedState,
-    pub popup: RefCell<Option<Retained<NSPopUpButton>>>,
-    pub start_picker: RefCell<Option<Retained<NSDatePicker>>>,
-    pub end_picker: RefCell<Option<Retained<NSDatePicker>>>,
 }
 
 define_class!(
@@ -53,6 +51,18 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             println!("App finished launching");
+
+            let nc = unsafe { NSNotificationCenter::defaultCenter() };
+            
+            // Register for Display Wake events
+            unsafe {
+                nc.addObserver_selector_name_object(
+                    self,
+                    sel!(displayDidWake:),
+                    Some(&NSWorkspaceScreensDidWakeNotification),
+                    None,
+                );
+            }
         }
     }
 
@@ -65,63 +75,7 @@ define_class!(
 
             // If window already exists, just bring it to front
             if let Some(existing_window) = ivars.window.borrow().as_ref() {
-                // update components with current state before showing
-                if let Some(popup) = ivars.popup.borrow().as_ref() {
-                    let state_borrow = ivars.state.borrow();
-                    let current_idx = match state_borrow.schedule_type {
-                        ScheduleType::SunsetSunrise => 0,
-                        ScheduleType::NightShiftSync => 1,
-                        ScheduleType::CustomSchedule => 2,
-                        ScheduleType::Disabled => 3,
-                    };
-                    unsafe {
-                        if state_borrow.system_auto_dark_mode {
-                            popup.setEnabled(false);
-                        } else {
-                            popup.setEnabled(true);
-                        }
-                        popup.selectItemAtIndex(current_idx);
-                    }
-                }
-
-                if let (Some(start), Some(end)) = (ivars.start_picker.borrow().as_ref(), ivars.end_picker.borrow().as_ref()) {
-                    let state_borrow = ivars.state.borrow();
-                    let is_custom = state_borrow.schedule_type == ScheduleType::CustomSchedule;
-                    start.setEnabled(is_custom);
-                    end.setEnabled(is_custom);
-
-                    let cal = NSCalendar::currentCalendar();
-                    if let Some(custom) = state_borrow.custom_schedule {
-                        let comps = NSDateComponents::new();
-                        comps.setHour(custom.start_hour as NSInteger);
-                        comps.setMinute(custom.start_minute as NSInteger);
-                        if let Some(date) = cal.dateFromComponents(&comps) {
-                            start.setDateValue(&date);
-                        }
-
-                        let comps_end = NSDateComponents::new();
-                        comps_end.setHour(custom.end_hour as NSInteger);
-                        comps_end.setMinute(custom.end_minute as NSInteger);
-                        if let Some(date) = cal.dateFromComponents(&comps_end) {
-                            end.setDateValue(&date);
-                        }
-                    } else {
-                        let comps = NSDateComponents::new();
-                        comps.setHour(20);
-                        comps.setMinute(0);
-                        if let Some(date) = cal.dateFromComponents(&comps) {
-                            start.setDateValue(&date);
-                        }
-
-                        let comps_end = NSDateComponents::new();
-                        comps_end.setHour(8);
-                        comps_end.setMinute(0);
-                        if let Some(date) = cal.dateFromComponents(&comps_end) {
-                            end.setDateValue(&date);
-                        }
-                    }
-                }
-
+                update_config_window_state(&ivars.state.borrow());
                 existing_window.makeKeyAndOrderFront(None);
                 return;
             }
@@ -316,10 +270,11 @@ define_class!(
             cancel_btn.setKeyEquivalent(ns_string!("\x1b")); // Escape key
             view.addSubview(&cancel_btn);
 
-            // Store in ivars
-            *ivars.popup.borrow_mut() = Some(popup);
-            *ivars.start_picker.borrow_mut() = Some(start_picker);
-            *ivars.end_picker.borrow_mut() = Some(end_picker);
+            // Store in state
+            ivars.state.borrow().popup.set(popup.clone());
+            ivars.state.borrow().start_picker.set(start_picker.clone());
+            ivars.state.borrow().end_picker.set(end_picker.clone());
+
 
             // Show the window.
             window.makeKeyAndOrderFront(None);
@@ -342,13 +297,14 @@ define_class!(
         #[unsafe(method(scheduleTypeChanged:))]
         fn schedule_type_changed(&self, _sender: Option<&NSObject>) {
             let ivars = self.ivars();
-            if let Some(popup) = ivars.popup.borrow().as_ref() {
+            let state_borrow = ivars.state.borrow();
+            if let Some(popup) = state_borrow.popup.get().cloned() {
                 let idx = popup.indexOfSelectedItem();
                 let is_custom = idx == 2;
-                if let Some(start) = ivars.start_picker.borrow().as_ref() {
+                if let Some(start) = state_borrow.start_picker.get().cloned() {
                     start.setEnabled(is_custom);
                 }
-                if let Some(end) = ivars.end_picker.borrow().as_ref() {
+                if let Some(end) = state_borrow.end_picker.get().cloned() {
                     end.setEnabled(is_custom);
                 }
             }
@@ -359,7 +315,7 @@ define_class!(
             let ivars = self.ivars();
             let mut state = ivars.state.borrow_mut();
 
-            if let Some(popup) = ivars.popup.borrow().as_ref() {
+            if let Some(popup) = state.popup.get().cloned() {
                 let idx = popup.indexOfSelectedItem();
                 state.schedule_type = match idx {
                     0 => ScheduleType::SunsetSunrise,
@@ -371,7 +327,7 @@ define_class!(
             }
 
             if state.schedule_type == ScheduleType::CustomSchedule {
-                if let (Some(start), Some(end)) = (ivars.start_picker.borrow().as_ref(), ivars.end_picker.borrow().as_ref()) {
+                if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
                     let mtm = self.mtm();
                     let cal = NSCalendar::currentCalendar();
                     println!("Start time: {:?}", start.dateValue());
@@ -436,9 +392,6 @@ define_class!(
             // Clear the stored window and controls so they are recreated next time
             let ivars = self.ivars();
             *ivars.window.borrow_mut() = None;
-            *ivars.popup.borrow_mut() = None;
-            *ivars.start_picker.borrow_mut() = None;
-            *ivars.end_picker.borrow_mut() = None;
         }
     }
 );
@@ -450,13 +403,66 @@ impl Delegate {
         let this = mtm.alloc().set_ivars(AppDelegateIvars {
             window: RefCell::new(None),
             state,
-            popup: RefCell::new(None),
-            start_picker: RefCell::new(None),
-            end_picker: RefCell::new(None),
         });
 
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
         unsafe { msg_send![super(this), init] }
+    }
+}
+
+pub fn update_config_window_state(state: &AppState) {
+    if let Some(popup) = state.popup.get().cloned() {
+        let current_idx = match state.schedule_type {
+            ScheduleType::SunsetSunrise => 0,
+            ScheduleType::NightShiftSync => 1,
+            ScheduleType::CustomSchedule => 2,
+            ScheduleType::Disabled => 3,
+        };
+        unsafe {
+            if state.system_auto_dark_mode {
+                popup.setEnabled(false);
+            } else {
+                popup.setEnabled(true);
+            }
+            popup.selectItemAtIndex(current_idx);
+        }
+    }
+
+    if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
+        let is_custom = state.schedule_type == ScheduleType::CustomSchedule;
+        start.setEnabled(is_custom);
+        end.setEnabled(is_custom);
+
+        let cal = NSCalendar::currentCalendar();
+        if let Some(custom) = state.custom_schedule {
+            let comps = NSDateComponents::new();
+            comps.setHour(custom.start_hour as NSInteger);
+            comps.setMinute(custom.start_minute as NSInteger);
+            if let Some(date) = cal.dateFromComponents(&comps) {
+                start.setDateValue(&date);
+            }
+
+            let comps_end = NSDateComponents::new();
+            comps_end.setHour(custom.end_hour as NSInteger);
+            comps_end.setMinute(custom.end_minute as NSInteger);
+            if let Some(date) = cal.dateFromComponents(&comps_end) {
+                end.setDateValue(&date);
+            }
+        } else {
+            let comps = NSDateComponents::new();
+            comps.setHour(20);
+            comps.setMinute(0);
+            if let Some(date) = cal.dateFromComponents(&comps) {
+                start.setDateValue(&date);
+            }
+
+            let comps_end = NSDateComponents::new();
+            comps_end.setHour(8);
+            comps_end.setMinute(0);
+            if let Some(date) = cal.dateFromComponents(&comps_end) {
+                end.setDateValue(&date);
+            }
+        }
     }
 }
 

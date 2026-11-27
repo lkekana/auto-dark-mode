@@ -6,7 +6,7 @@ use crate::config::CustomSchedule;
 use crate::night_shift::{NightShiftInfo, get_night_shift_info};
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSMenu, NSStatusItem};
+use objc2_app_kit::{NSMenu, NSStatusItem, NSDatePicker, NSPopUpButton};
 use objc2_core_location::CLLocationManager;
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
@@ -36,6 +36,9 @@ pub struct AppState {
     pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_submenu: OnceCell<Retained<NSMenu>>,
+    pub popup: OnceCell<Retained<NSPopUpButton>>,
+    pub start_picker: OnceCell<Retained<NSDatePicker>>,
+    pub end_picker: OnceCell<Retained<NSDatePicker>>,
     pub schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
     pub brightness_client: Retained<BrightnessSystemClient>,
@@ -57,6 +60,9 @@ impl fmt::Debug for AppState {
             .field("system_auto_dark_mode", &self.system_auto_dark_mode)
             .field("status_item", &"<non-debug>")
             .field("schedule_submenu", &"<non-debug>") // Placeholder for non-debug field
+            .field("popup", &"<non-debug>") // Placeholder for non-debug field
+            .field("start_picker", &"<non-debug>") // Placeholder for non-debug field
+            .field("end_picker", &"<non-debug>") // Placeholder for non-debug field
             .field("schedule_type", &self.schedule_type)
             .field("custom_schedule", &self.custom_schedule)
             .field("brightness_client", &"<non-debug>") // Placeholder for non-debug field
@@ -101,6 +107,9 @@ impl Default for AppState {
             system_auto_dark_mode,
             status_item: OnceCell::new(),
             schedule_submenu: OnceCell::new(),
+            popup: OnceCell::new(),
+            start_picker: OnceCell::new(),
+            end_picker: OnceCell::new(),
             schedule_type: if system_auto_dark_mode {
                 ScheduleType::Disabled
             } else {
@@ -141,6 +150,9 @@ impl AppState {
             system_auto_dark_mode,
             status_item: OnceCell::new(),
             schedule_submenu: OnceCell::new(),
+            popup: OnceCell::new(),
+            start_picker: OnceCell::new(),
+            end_picker: OnceCell::new(),
             schedule_type: if system_auto_dark_mode {
                 ScheduleType::Disabled
             } else {
