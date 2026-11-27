@@ -12,6 +12,7 @@ use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSMenu, NSMen
 use objc2_foundation::{NSString, ns_string};
 
 pub const NEXT_EVENT_ITEM_TAG: isize = 9999;
+pub const TOGGLE_ITEM_TAG: isize = 9998;
 
 pub fn get_next_event_text(state: &AppState) -> String {
     let schedule_type = state.schedule_type;
@@ -125,6 +126,18 @@ pub fn get_next_event_text(state: &AppState) -> String {
     }
 }
 
+pub fn toggle_item_title(is_dark_mode: bool, system_auto_dark_mode: bool) -> String {
+    format!(
+        "Toggle {} Mode{}",
+        if is_dark_mode { "Light" } else { "Dark" },
+        if system_auto_dark_mode {
+            " (Override System Auto Mode)"
+        } else {
+            ""
+        }
+    )
+}
+
 pub fn build_menu(
     mtm: MainThreadMarker,
     shared_state: &SharedState,
@@ -146,6 +159,11 @@ pub fn build_menu(
     // Schedule Mode Submenu
     let submenu = NSMenu::new(mtm);
     submenu.setAutoenablesItems(false);
+    shared_state
+        .borrow()
+        .schedule_submenu
+        .set(submenu.clone())
+        .unwrap_or_else(|_| panic!("Failed to set schedule_submenu"));
 
     let mode_setter_item = NSMenuItem::new(mtm);
     mode_setter_item.setTitle(ns_string!("Schedule Mode"));
@@ -264,16 +282,8 @@ pub fn build_menu(
     // Toggle Dark/Light Mode
     let is_dark_mode = shared_state.borrow().is_dark_mode;
     let system_auto_dark_mode = shared_state.borrow().system_auto_dark_mode;
-    let toggle_text = format!(
-        "Toggle {} Mode{}",
-        if is_dark_mode { "Light" } else { "Dark" },
-        if system_auto_dark_mode {
-            " (Override System Auto Mode)"
-        } else {
-            ""
-        }
-    );
-    let toggle_item_title = NSString::from_str(&toggle_text);
+    let toggle_item_title =
+        NSString::from_str(&toggle_item_title(is_dark_mode, system_auto_dark_mode));
     let toggle_item = unsafe {
         let item = NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
@@ -283,6 +293,7 @@ pub fn build_menu(
         );
         item.setTitle(&toggle_item_title);
         item.setTarget(Some(&menu_handler));
+        item.setTag(TOGGLE_ITEM_TAG);
         item
     };
     menu.addItem(&toggle_item);
@@ -328,4 +339,53 @@ pub fn build_menu(
     // menu.addItem(&request_location_item);
 
     (menu, menu_handler, delegate)
+}
+
+pub fn update_menu(state: &AppState) {
+    let is_dark_mode = state.is_dark_mode;
+    let system_auto_dark_mode = state.system_auto_dark_mode;
+    let current_schedule_type = state.schedule_type;
+    if let Some(mtm) = MainThreadMarker::new() {
+        let status_item = state.status_item.get().cloned();
+        if let Some(status_item) = status_item {
+            // Menu Bar Icon
+            if let Some(button) = status_item.button(mtm) {
+                let image = crate::utils::get_status_bar_icon(is_dark_mode);
+                button.setImage(Some(&image));
+            }
+
+            // Next Event Item & Toggle Dark/Light Mode Item
+            if let Some(main_menu) = status_item.menu(mtm) {
+                for item in main_menu.itemArray() {
+                    if item.tag() == NEXT_EVENT_ITEM_TAG {
+                        let new_title = get_next_event_text(&state);
+                        item.setTitle(&NSString::from_str(&new_title));
+                    }
+
+                    if item.tag() == TOGGLE_ITEM_TAG {
+                        let new_title = toggle_item_title(is_dark_mode, system_auto_dark_mode);
+                        item.setTitle(&NSString::from_str(&new_title));
+                    }
+                }
+            }
+        }
+    }
+
+    // Schedule Mode Submenu
+    let submenu = state.schedule_submenu.get().cloned();
+    if let Some(submenu) = submenu {
+        for item in submenu.itemArray() {
+            if item.isSeparatorItem() {
+                continue;
+            }
+
+            let tag = item.tag() as i32;
+            let new_state = if tag == current_schedule_type as i32 {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            };
+            item.setState(new_state);
+        }
+    }
 }

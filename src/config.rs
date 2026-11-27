@@ -1,4 +1,4 @@
-use crate::state::{ScheduleType, SharedState};
+use crate::state::{AppState, ScheduleType};
 use objc2_foundation::{NSUserDefaults, ns_string};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,11 +36,10 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
     (schedule_type, custom)
 }
 
-pub fn save_config(state: &SharedState) {
+pub fn save_config(state: &AppState) {
     let defaults = NSUserDefaults::standardUserDefaults();
-    let state_borrow = state.borrow();
-    let schedule_type = state_borrow.schedule_type;
-    let custom = state_borrow.custom_schedule;
+    let schedule_type = state.schedule_type;
+    let custom = state.custom_schedule;
     defaults.setInteger_forKey(schedule_type as isize, ns_string!("ScheduleType"));
     if let Some(c) = custom {
         defaults.setInteger_forKey(c.start_hour as isize, ns_string!("CustomStartH"));

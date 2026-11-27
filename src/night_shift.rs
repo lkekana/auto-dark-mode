@@ -1,7 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use objc2::rc::Retained;
-use objc2::runtime::NSObject;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{Bool, NSObject};
 use objc2::{AnyThread, Encode, Encoding, RefEncode, extern_class, extern_methods};
 use objc2_foundation::NSObjectProtocol;
 
@@ -38,11 +38,11 @@ unsafe impl RefEncode for BlueLightStatus {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BlueLightStatus {
     /// Whether Night Shift is enabled (either manually or via a schedule)
-    pub enabled: objc2::runtime::Bool,
+    pub enabled: Bool,
     /// Whether Night Shift is currently active (warming the screen right now)
-    pub active: objc2::runtime::Bool,
+    pub active: Bool,
     /// Whether the sunrise/sunset location data is valid
-    pub sun_schedule_permitted: objc2::runtime::Bool,
+    pub sun_schedule_permitted: Bool,
     /// Schedule mode: 0 = Off, 1 = Sunset to Sunrise, 2 = Custom
     pub mode: i32,
     /// Custom start and end times (used when mode == 2)
@@ -50,20 +50,20 @@ pub struct BlueLightStatus {
     /// Bitmask of flags indicating why Night Shift may be temporarily disabled
     pub disable_flags: u64,
     /// Trailing boolean that objc2 expects (no idea what it's for)
-    pub extra: objc2::runtime::Bool,
+    pub extra: Bool,
 }
 
 unsafe impl Encode for BlueLightStatus {
     const ENCODING: Encoding = Encoding::Struct(
         "?",
         &[
-            objc2::runtime::Bool::ENCODING,
-            objc2::runtime::Bool::ENCODING,
-            objc2::runtime::Bool::ENCODING,
+            Bool::ENCODING,
+            Bool::ENCODING,
+            Bool::ENCODING,
             i32::ENCODING,
             Schedule::ENCODING,
             u64::ENCODING,
-            objc2::runtime::Bool::ENCODING,
+            Bool::ENCODING,
         ],
     );
 }
@@ -94,7 +94,7 @@ unsafe impl NSObjectProtocol for CBBlueLightClient {}
 extern_methods!(
     unsafe impl CBBlueLightClient {
         #[unsafe(method_id(init))]
-        pub fn init(this: objc2::rc::Allocated<Self>) -> Retained<Self>;
+        pub fn init(this: Allocated<Self>) -> Retained<Self>;
 
         #[unsafe(method(supportsBlueLightReduction))]
         pub fn supports_blue_light_reduction() -> bool;

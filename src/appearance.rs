@@ -1,3 +1,4 @@
+use objc2::runtime::Bool;
 use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
 use objc2_foundation::{MainThreadMarker, NSArray};
 
@@ -21,10 +22,10 @@ pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
 
 #[link(name = "SkyLight", kind = "framework")]
 unsafe extern "C" {
-    pub fn SLSSetAppearanceThemeLegacy(dark: objc2::runtime::Bool);
-    pub fn SLSGetAppearanceThemeLegacy() -> objc2::runtime::Bool;
-    pub fn SLSGetAppearanceThemeSwitchesAutomatically() -> objc2::runtime::Bool;
-    pub fn SLSSetAppearanceThemeSwitchesAutomatically(auto: objc2::runtime::Bool);
+    pub fn SLSSetAppearanceThemeLegacy(dark: Bool);
+    pub fn SLSGetAppearanceThemeLegacy() -> Bool;
+    pub fn SLSGetAppearanceThemeSwitchesAutomatically() -> Bool;
+    pub fn SLSSetAppearanceThemeSwitchesAutomatically(auto: Bool);
 }
 
 pub fn check_dark_mode_sys() -> bool {
@@ -40,17 +41,17 @@ pub fn check_auto_dark_mode_sys() -> bool {
 }
 
 pub fn enable_dark_mode_sys() {
-    unsafe { SLSSetAppearanceThemeLegacy(objc2::runtime::Bool::YES) };
+    unsafe { SLSSetAppearanceThemeLegacy(Bool::YES) };
 }
 
 pub fn disable_dark_mode_sys() {
-    unsafe { SLSSetAppearanceThemeLegacy(objc2::runtime::Bool::NO) };
+    unsafe { SLSSetAppearanceThemeLegacy(Bool::NO) };
 }
 
 pub fn enable_auto_dark_mode_sys() {
-    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(objc2::runtime::Bool::YES) };
+    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(Bool::YES) };
 }
 
 pub fn disable_auto_dark_mode_sys() {
-    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(objc2::runtime::Bool::NO) };
+    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(Bool::NO) };
 }

@@ -2,7 +2,7 @@
 use crate::state::{ScheduleType, SharedState};
 use std::cell::RefCell;
 
-use chrono::{DateTime, Local, Timelike, Utc};
+use chrono::{DateTime, Local, Timelike};
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -65,6 +65,63 @@ define_class!(
 
             // If window already exists, just bring it to front
             if let Some(existing_window) = ivars.window.borrow().as_ref() {
+                // update components with current state before showing
+                if let Some(popup) = ivars.popup.borrow().as_ref() {
+                    let state_borrow = ivars.state.borrow();
+                    let current_idx = match state_borrow.schedule_type {
+                        ScheduleType::SunsetSunrise => 0,
+                        ScheduleType::NightShiftSync => 1,
+                        ScheduleType::CustomSchedule => 2,
+                        ScheduleType::Disabled => 3,
+                    };
+                    unsafe {
+                        if state_borrow.system_auto_dark_mode {
+                            popup.setEnabled(false);
+                        } else {
+                            popup.setEnabled(true);
+                        }
+                        popup.selectItemAtIndex(current_idx);
+                    }
+                }
+
+                if let (Some(start), Some(end)) = (ivars.start_picker.borrow().as_ref(), ivars.end_picker.borrow().as_ref()) {
+                    let state_borrow = ivars.state.borrow();
+                    let is_custom = state_borrow.schedule_type == ScheduleType::CustomSchedule;
+                    start.setEnabled(is_custom);
+                    end.setEnabled(is_custom);
+
+                    let cal = NSCalendar::currentCalendar();
+                    if let Some(custom) = state_borrow.custom_schedule {
+                        let comps = NSDateComponents::new();
+                        comps.setHour(custom.start_hour as NSInteger);
+                        comps.setMinute(custom.start_minute as NSInteger);
+                        if let Some(date) = cal.dateFromComponents(&comps) {
+                            start.setDateValue(&date);
+                        }
+
+                        let comps_end = NSDateComponents::new();
+                        comps_end.setHour(custom.end_hour as NSInteger);
+                        comps_end.setMinute(custom.end_minute as NSInteger);
+                        if let Some(date) = cal.dateFromComponents(&comps_end) {
+                            end.setDateValue(&date);
+                        }
+                    } else {
+                        let comps = NSDateComponents::new();
+                        comps.setHour(20);
+                        comps.setMinute(0);
+                        if let Some(date) = cal.dateFromComponents(&comps) {
+                            start.setDateValue(&date);
+                        }
+
+                        let comps_end = NSDateComponents::new();
+                        comps_end.setHour(8);
+                        comps_end.setMinute(0);
+                        if let Some(date) = cal.dateFromComponents(&comps_end) {
+                            end.setDateValue(&date);
+                        }
+                    }
+                }
+
                 existing_window.makeKeyAndOrderFront(None);
                 return;
             }
@@ -350,6 +407,7 @@ define_class!(
             }
 
             crate::config::save_config(&state);
+            crate::menu_builder::update_menu(&state);
 
             if let Some(win) = ivars.window.borrow().as_ref() {
                 win.close();

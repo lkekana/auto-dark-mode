@@ -1,6 +1,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::location_delegate::LocationDelegate;
+use crate::state::AppState;
 use crate::state::ScheduleType;
 use crate::state::SharedState;
 use objc2::DefinedClass;
@@ -8,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSMenuItem};
-use objc2_foundation::NSObjectProtocol;
+use objc2_foundation::{NSObjectProtocol, NSString};
 
 pub struct MenuHandlerIvars {
     state: SharedState,
@@ -74,7 +75,7 @@ define_class!(
             println!("Toggling mode to {:?}", new_schedule_type);
 
             state.borrow_mut().schedule_type = new_schedule_type;
-            crate::config::save_config(&state);
+            crate::config::save_config(&state.borrow_mut());
 
             unsafe {
                 if let Some(parent_menu) = sender.menu() {
@@ -91,12 +92,13 @@ define_class!(
                     }
                 }
 
-                if let Some(status_item) = state.borrow().status_item.get() {
+                let status_item = state.borrow().status_item.get().cloned();
+                if let Some(status_item) = status_item {
                     if let Some(main_menu) = status_item.menu(mtm) {
                         for item in main_menu.itemArray() {
                             if item.tag() == crate::menu_builder::NEXT_EVENT_ITEM_TAG {
                                 let new_title = crate::menu_builder::get_next_event_text(&state.borrow());
-                                item.setTitle(&objc2_foundation::NSString::from_str(&new_title));
+                                item.setTitle(&NSString::from_str(&new_title));
                                 break;
                             }
                         }
@@ -122,7 +124,7 @@ define_class!(
                 "Toggle {} Mode",
                 if new_mode { "Light" } else { "Dark" }
             );
-            let new_mode_title = objc2_foundation::NSString::from_str(&new_mode_text);
+            let new_mode_title = NSString::from_str(&new_mode_text);
             sender.setTitle(&new_mode_title);
         }
     }
@@ -136,10 +138,11 @@ impl MenuHandler {
 }
 
 pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
-    // let mut state = state.borrow_mut();
-    let current_dark_mode = state.borrow().is_dark_mode;
-    println!("current_dark_mode={}", current_dark_mode);
-    let system_auto_dark_mode = state.borrow().system_auto_dark_mode;
+    let (current_dark_mode, system_auto_dark_mode) = {
+        let s = state.borrow();
+        (s.is_dark_mode, s.system_auto_dark_mode)
+    };
+
     if system_auto_dark_mode {
         println!("System auto dark mode is enabled, we will disable and override it");
     }
@@ -161,7 +164,7 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
     println!("Toggling dark mode to {}", new_dark_mode);
     state.borrow_mut().is_dark_mode = new_dark_mode;
 
-    if let Some(mtm) = objc2::MainThreadMarker::new() {
+    if let Some(mtm) = MainThreadMarker::new() {
         if let Some(status_item) = state.borrow().status_item.get() {
             if let Some(button) = status_item.button(mtm) {
                 let image = crate::utils::get_status_bar_icon(new_dark_mode);

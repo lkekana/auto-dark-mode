@@ -1,7 +1,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use crate::utils::nsdate_to_utc;
 use chrono::{DateTime, Utc};
-use objc2::rc::Retained;
+use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, extern_class, extern_methods};
 use objc2_foundation::{NSDate, NSDictionary, NSNumber, NSObjectProtocol, NSString, ns_string};
@@ -50,7 +51,7 @@ unsafe impl NSObjectProtocol for BrightnessSystemClient {}
 extern_methods!(
     unsafe impl BrightnessSystemClient {
         #[unsafe(method_id(init))]
-        pub fn init(this: objc2::rc::Allocated<Self>) -> Retained<Self>;
+        pub fn init(this: Allocated<Self>) -> Retained<Self>;
 
         // Because the selector starts with "copy", objc2 automatically knows
         // it returns a +1 retained object.
@@ -59,11 +60,6 @@ extern_methods!(
     }
 );
 
-fn nsdate_to_utc(date: Option<Retained<NSDate>>) -> Option<DateTime<Utc>> {
-    date.and_then(|d| {
-        let time_interval = d.timeIntervalSince1970();
-
-        // Reject NaN/inf and NSDate's distantPast/distantFuture sentinels ("no event", polar).
 pub fn get_brightness_schedule(
     client: &Retained<BrightnessSystemClient>,
 ) -> Option<BrightnessSchedule> {
