@@ -189,10 +189,12 @@ pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool>
     latest_past_event.map(|(_, is_rise)| is_rise)
 }
 
-pub fn is_daytime(client: &Retained<BrightnessSystemClient>) -> Option<bool> {
+pub fn is_daytime(
+    schedule: Option<BrightnessSchedule>,
+    client: &Retained<BrightnessSystemClient>,
+) -> Option<bool> {
+    let schedule = schedule.or_else(|| get_brightness_schedule(client))?;
     let now = Utc::now();
-    let schedule = get_brightness_schedule(client)?;
-
     if let Some(day) = is_daytime_at(&schedule, now) {
         // Cross-check against the system's own flag (same snapshot, so this catches
         // semantic surprises, not staleness).
@@ -205,6 +207,6 @@ pub fn is_daytime(client: &Retained<BrightnessSystemClient>) -> Option<bool> {
         return Some(day);
     }
     // Couldn't decide (stale/malformed): ask once more with a fresh client, then give up.
-    let schedule = get_brightness_schedule(client)?;
-    is_daytime_at(&schedule, Utc::now())
+    let new_schedule = get_brightness_schedule(client)?;
+    is_daytime_at(&new_schedule, Utc::now())
 }

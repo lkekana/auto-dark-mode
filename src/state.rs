@@ -83,7 +83,7 @@ impl Default for AppState {
             crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
-        let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
+        let is_daytime = if let Some(result) = is_daytime(schedule.clone(), &brightness_client) {
             result
         } else {
             schedule
@@ -128,7 +128,7 @@ impl AppState {
             crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
-        let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
+        let is_daytime = if let Some(result) = is_daytime(schedule.clone(), &brightness_client) {
             result
         } else {
             schedule
@@ -199,12 +199,14 @@ pub fn update_state_from_system_values(state: &SharedState) {
     }
 
     state.is_dark_mode = check_dark_mode_sys();
-    state.is_daytime = if let Some(result) = is_daytime(&state.brightness_client) {
+    let old_is_daytime = state.is_daytime;
+    state.is_daytime = if let Some(result) = is_daytime(schedule.clone(), &state.brightness_client)
+    {
         result
     } else {
         schedule
             .as_ref()
             .and_then(|s| s.is_system_daytime)
-            .unwrap_or(false)
+            .unwrap_or(old_is_daytime)
     };
 }
