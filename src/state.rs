@@ -8,7 +8,6 @@ use crate::scheduler::{PollTarget, TimerTarget};
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSDatePicker, NSMenu, NSPopUpButton, NSStatusItem};
-use objc2_core_location::CLLocationManager;
 use objc2_foundation::NSTimer;
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
@@ -51,8 +50,6 @@ pub struct AppState {
     pub recent_longitude: Option<f64>,
     pub is_dark_mode: bool,
     pub is_daytime: bool,
-    pub location_manager: Retained<CLLocationManager>,
-    pub location_delegate: OnceCell<Retained<crate::location_delegate::LocationDelegate>>,
     pub schedule_timer: Option<Retained<NSTimer>>,
     pub timer_target: Option<Retained<TimerTarget>>,
     pub poll_timer: Option<Retained<NSTimer>>,
@@ -86,7 +83,6 @@ impl Default for AppState {
         let (schedule_type, custom_schedule) = crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
-        let manager = unsafe { CLLocationManager::new() };
         let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
             result
         } else {
@@ -116,8 +112,6 @@ impl Default for AppState {
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
-            location_manager: manager,
-            location_delegate: OnceCell::new(),
             schedule_timer: None,
             timer_target: None,
             poll_timer: None,
@@ -133,7 +127,6 @@ impl AppState {
         let (schedule_type, custom_schedule) = crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
-        let manager = unsafe { CLLocationManager::new() };
         let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
             result
         } else {
@@ -163,8 +156,6 @@ impl AppState {
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
-            location_manager: manager,
-            location_delegate: OnceCell::new(),
             schedule_timer: None,
             timer_target: None,
             poll_timer: None,

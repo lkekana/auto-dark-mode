@@ -1,7 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::appearance::toggle_dark_light_mode;
-use crate::location_delegate::LocationDelegate;
 use crate::state::{ScheduleType, SharedState};
 use objc2::DefinedClass;
 use objc2::rc::Retained;
@@ -31,27 +30,7 @@ define_class!(
             app.terminate(None);
         }
 
-        #[unsafe(method(requestLocation:))]
-        fn request_location(&self, _sender: Option<&NSObject>) {
-            let mtm = MainThreadMarker::from(self);
-            let state = self.ivars().state.clone();
-            unsafe {
-                let manager = state.borrow().location_manager.clone();
-                let delegate = LocationDelegate::new(mtm, state.clone());
-
-                // Assign delegate (note: CLLocationManager holds a weak reference, so keep `delegate` alive)
-                let proto = ProtocolObject::from_ref(&*delegate);
-                manager.setDelegate(Some(proto));
-
-                let _ = state.borrow_mut().location_delegate.set(delegate);
-
-                // Request permission and begin updates
-                manager.requestWhenInUseAuthorization();
-                manager.startUpdatingLocation();
-            }
-        }
-
-       #[unsafe(method(toggleScheduleMode:))]
+        #[unsafe(method(toggleScheduleMode:))]
         fn item_toggle_schedule_mode(&self, sender: &NSMenuItem) {
             let mtm = MainThreadMarker::from(self);
             // let app = NSApplication::sharedApplication(mtm);

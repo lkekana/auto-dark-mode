@@ -346,17 +346,6 @@ pub fn build_menu(
     };
     menu.addItem(&quit_item);
 
-    // let request_location_item = unsafe {
-    //     NSMenuItem::initWithTitle_action_keyEquivalent(
-    //         NSMenuItem::alloc(mtm),
-    //         ns_string!("Request Location"),
-    //         Some(sel!(requestLocation:)),
-    //         ns_string!("l"),
-    //     )
-    // };
-    // unsafe { request_location_item.setTarget(Some(&menu_handler)) };
-    // menu.addItem(&request_location_item);
-
     (menu, menu_handler, delegate)
 }
 

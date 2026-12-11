@@ -17,10 +17,5 @@ objc2-app-kit = { version = "0.3.2", features = [
     "NSStatusItem",
     "NSApplication", "NSAppearance"
 ] }
-objc2-core-location = { version = "0.3", features = [
-    "CLLocation",
-    "CLLocationManager",
-    "CLLocationManagerDelegate",
-] }
 block2 = "0.6.2"
 chrono = "0.4.45"

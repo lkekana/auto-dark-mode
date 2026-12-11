@@ -5,7 +5,6 @@ mod appearance;
 mod brightness;
 mod config;
 mod event_handlers;
-mod location_delegate;
 mod menu_builder;
 mod menu_handler;
 mod night_shift;
@@ -47,24 +46,6 @@ fn main() {
 
     let (menu, menu_handler, delegate) = menu_builder::build_menu(mtm, &shared_state, delegate);
     status_item.setMenu(Some(&menu));
-
-    // unsafe {
-    //     let manager = shared_state.borrow().location_manager.clone();
-    //     let delegate = location_delegate::LocationDelegate::new(mtm, shared_state.clone());
-
-    //     // Assign delegate (note: CLLocationManager holds a weak reference, so keep `delegate` alive)
-    //     let proto = ProtocolObject::from_ref(&*delegate);
-    //     manager.setDelegate(Some(proto));
-
-    //     // Request permission and begin updates
-    //     manager.requestWhenInUseAuthorization();
-    //     manager.startUpdatingLocation();
-
-    //     // Keep the main RunLoop alive to receive delegate callbacks (for CLI/standalone apps)
-    //     let run_loop = NSRunLoop::mainRunLoop();
-    //     let future = NSDate::dateWithTimeIntervalSinceNow(10.0);
-    //     run_loop.runUntilDate(&future);
-    // }
 
     // timer (every 60s) for Night Shift polling
     scheduler::setup_poll_timer(&shared_state, mtm);
