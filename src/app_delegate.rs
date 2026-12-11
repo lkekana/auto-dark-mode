@@ -15,7 +15,7 @@ use objc2_app_kit::{
     NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use objc2_app_kit::{
-    NSWorkspace, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification,
 };
 use objc2_foundation::{
@@ -46,7 +46,7 @@ pub struct AppDelegateIvars {
     pub window: RefCell<Option<Retained<NSWindow>>>,
     pub state: SharedState,
     nc_observers: OnceCell<[Retained<ProtocolObject<dyn NSObjectProtocol>>; 3]>,
-    nc_shared_observers: OnceCell<[Retained<ProtocolObject<dyn NSObjectProtocol>>; 3]>,
+    nc_shared_observers: OnceCell<[Retained<ProtocolObject<dyn NSObjectProtocol>>; 4]>,
 }
 
 define_class!(
@@ -73,12 +73,20 @@ define_class!(
             let dnc = NSDistributedNotificationCenter::defaultCenter();
             let main_queue = NSOperationQueue::mainQueue();
 
-            let state_wake = ivars.state.clone();
-            let wake_observer_block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+            let state_display_wake = ivars.state.clone();
+            let display_wake_observer_block = RcBlock::new(move |notification: NonNull<NSNotification>| {
                 let _notif = unsafe { notification.as_ref() };
                 debug!("SYSTEM EVENT - NSWorkspaceScreensDidWakeNotification: Display did wake: {:?}", _notif);
                 println!("Display did wake!");
                 simple_refresh(&state_wake);
+            });
+
+            let state_sys_wake = ivars.state.clone();
+            let sys_wake_observer_block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+                let _notif = unsafe { notification.as_ref() };
+                debug!("SYSTEM EVENT - NSWorkspaceDidWakeNotification: System did wake: {:?}", _notif);
+                println!("System did wake!");
+                simple_refresh(&state_sys_wake);
             });
 
             let state_tz = ivars.state.clone();
@@ -127,12 +135,21 @@ define_class!(
                 )
             };
 
-            let wake_observer = unsafe {
+            let display_wake_observer = unsafe {
                 nc_shared.addObserverForName_object_queue_usingBlock(
                     Some(NSWorkspaceScreensDidWakeNotification),
                     None,
                     Some(&main_queue),
                     &wake_observer_block,
+                )
+            };
+
+            let sys_wake_observer = unsafe {
+                nc_shared.addObserverForName_object_queue_usingBlock(
+                    Some(NSWorkspaceDidWakeNotification),
+                    None,
+                    Some(&main_queue),
+                    &sys_wake_observer_block,
                 )
             };
 
