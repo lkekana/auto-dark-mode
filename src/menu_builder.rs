@@ -48,12 +48,19 @@ pub fn get_next_event_text(state: &AppState) -> String {
                                 .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
                                 .unwrap_or_else(|| "Unknown".to_string());
 
-                            format!(
-                                "{} Mode at {} ({})",
-                                if is_daytime { "Dark" } else { "Light" },
-                                time_str,
-                                event_name
-                            )
+                            let mode_text = match event_name {
+                                "Sunrise" => "Light",
+                                "Sunset" => "Dark",
+                                _ => {
+                                    if state.is_dark_mode {
+                                        "Light"
+                                    } else {
+                                        "Dark"
+                                    }
+                                }
+                            };
+
+                            format!("{} Mode at {} ({})", mode_text, time_str, event_name)
                         }
                         NightShiftSchedule::Custom { from, to } => {
                             let active = night_shift_info.is_active;
@@ -113,12 +120,19 @@ pub fn get_next_event_text(state: &AppState) -> String {
                     .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
                     .unwrap_or_else(|| "Unknown".to_string());
 
-                format!(
-                    "{} Mode at {} ({})",
-                    if is_daytime { "Dark" } else { "Light" },
-                    time_str,
-                    event_name
-                )
+                let mode_text = match event_name {
+                    "Sunrise" => "Light",
+                    "Sunset" => "Dark",
+                    _ => {
+                        if state.is_dark_mode {
+                            "Light"
+                        } else {
+                            "Dark"
+                        }
+                    }
+                };
+
+                format!("{} Mode at {} ({})", mode_text, time_str, event_name)
             } // _ => "Unknown Schedule Type".to_string(),
         }
     } else {
