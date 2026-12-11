@@ -25,6 +25,7 @@ fn main() {
     let mtm = MainThreadMarker::new().unwrap();
     let app = NSApplication::sharedApplication(mtm);
     let shared_state = AppState::new();
+    event_handlers::simple_refresh(&shared_state.clone());
     let is_dark_mode = shared_state.borrow().is_dark_mode;
 
     let delegate = app_delegate::Delegate::new(mtm, shared_state.clone());
