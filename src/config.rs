@@ -1,4 +1,5 @@
 use crate::state::{AppState, ScheduleType};
+use objc2_foundation::NSBundle;
 use objc2_foundation::{NSUserDefaults, ns_string};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +11,13 @@ pub struct CustomSchedule {
 }
 
 pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
+    let bundle = NSBundle::mainBundle();
+    if let Some(id) = bundle.bundleIdentifier() {
+        println!("Bundle ID: {}", id);
+    } else {
+        println!("No bundle identifier found.");
+    }
+
     let defaults = NSUserDefaults::standardUserDefaults();
 
     // integerForKey returns 0 if the key doesn't exist.
@@ -22,16 +30,12 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
         _ => ScheduleType::SunsetSunrise,
     };
 
-    let custom = if schedule_type == ScheduleType::CustomSchedule {
-        Some(CustomSchedule {
-            start_hour: defaults.integerForKey(ns_string!("CustomStartH")) as u8,
-            start_minute: defaults.integerForKey(ns_string!("CustomStartM")) as u8,
-            end_hour: defaults.integerForKey(ns_string!("CustomEndH")) as u8,
-            end_minute: defaults.integerForKey(ns_string!("CustomEndM")) as u8,
-        })
-    } else {
-        None
-    };
+    let custom = Some(CustomSchedule {
+        start_hour: defaults.integerForKey(ns_string!("CustomStartH")) as u8,
+        start_minute: defaults.integerForKey(ns_string!("CustomStartM")) as u8,
+        end_hour: defaults.integerForKey(ns_string!("CustomEndH")) as u8,
+        end_minute: defaults.integerForKey(ns_string!("CustomEndM")) as u8,
+    });
 
     (schedule_type, custom)
 }
