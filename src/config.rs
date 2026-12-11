@@ -38,11 +38,29 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
         3 => ScheduleType::Disabled,
         _ => ScheduleType::SunsetSunrise,
     };
+
+    let (start_hour, start_minute, end_hour, end_minute) = (
+        defaults.integerForKey(ns_string!("CustomStartH")) as u8,
+        defaults.integerForKey(ns_string!("CustomStartM")) as u8,
+        defaults.integerForKey(ns_string!("CustomEndH")) as u8,
+        defaults.integerForKey(ns_string!("CustomEndM")) as u8,
+    );
+
+    // if all values are 0 (unset), or any value is out of range, return None for custom schedule
+    if (start_hour == 0 && start_minute == 0 && end_hour == 0 && end_minute == 0)
+        || start_hour > 23
+        || start_minute > 59
+        || end_hour > 23
+        || end_minute > 59
+    {
+        return (schedule_type, None, last_used_schedule_type);
+    }
+
     let custom = Some(CustomSchedule {
-        start_hour: defaults.integerForKey(ns_string!("CustomStartH")) as u8,
-        start_minute: defaults.integerForKey(ns_string!("CustomStartM")) as u8,
-        end_hour: defaults.integerForKey(ns_string!("CustomEndH")) as u8,
-        end_minute: defaults.integerForKey(ns_string!("CustomEndM")) as u8,
+        start_hour,
+        start_minute,
+        end_hour,
+        end_minute,
     });
 
     (schedule_type, custom, last_used_schedule_type)
