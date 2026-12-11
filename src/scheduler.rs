@@ -10,6 +10,9 @@ use objc2::runtime::NSObjectProtocol;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSTimer};
 
+const DEFAULT_POLL_INTERVAL: f64 = 60.0; // 60s
+const DISABLED_POLL_INTERVAL: f64 = 300.0; // 5 minutes
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -59,7 +62,10 @@ impl PollTarget {
     }
 }
 
-pub fn next_event_from_schedule(event: Option<chrono::DateTime<Utc>>, next_event: Option<chrono::DateTime<Utc>>) -> Option<chrono::DateTime<Utc>> {
+pub fn next_event_from_schedule(
+    event: Option<chrono::DateTime<Utc>>,
+    next_event: Option<chrono::DateTime<Utc>>,
+) -> Option<chrono::DateTime<Utc>> {
     let now = Utc::now();
     match (event, next_event) {
         (Some(e), Some(ne)) => {
@@ -134,7 +140,7 @@ pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
     }
 }
 
-fn next_custom_schedule_time(
+pub fn next_custom_schedule_time(
     custom: &CustomSchedule,
     now: chrono::DateTime<Local>,
 ) -> Option<chrono::DateTime<Utc>> {
@@ -175,7 +181,9 @@ pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
         let now = Utc::now();
         let interval = (next_dt - now).num_seconds().max(1) as f64;
 
-        let target = TimerTarget::new(mtm, state.clone());
+        let target = state_mut
+            .schedule_timer_target
+            .get_or_init(|| TimerTarget::new(mtm, state.clone()));
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
                 interval,
@@ -186,7 +194,6 @@ pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
             )
         };
         state_mut.schedule_timer = Some(timer);
-        state_mut.timer_target = Some(target);
         info!("Scheduled next event timer for {} seconds", interval);
     }
 }
@@ -197,17 +204,25 @@ pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
         timer.invalidate();
     }
 
-    let target = PollTarget::new(mtm, state.clone());
+    let interval = if state_mut.schedule_type == ScheduleType::Disabled {
+        DISABLED_POLL_INTERVAL
+    } else {
+        DEFAULT_POLL_INTERVAL
+    };
+
+    let target = state_mut
+        .poll_target
+        .get_or_init(|| PollTarget::new(mtm, state.clone()));
     let timer = unsafe {
         NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
-            60.0,
+            interval,
             &target,
             sel!(pollFired:),
             None,
             true,
         )
     };
+    timer.setTolerance(6.0); // use a tolerance of 10% of the interval (6 seconds) to improve power efficiency
     state_mut.poll_timer = Some(timer);
-    state_mut.poll_target = Some(target);
     info!("Started 60s Night Shift poll timer");
 }

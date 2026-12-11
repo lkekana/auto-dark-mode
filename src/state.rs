@@ -52,9 +52,9 @@ pub struct AppState {
     pub is_dark_mode: bool,
     pub is_daytime: bool,
     pub schedule_timer: Option<Retained<NSTimer>>,
-    pub timer_target: Option<Retained<TimerTarget>>,
+    pub schedule_timer_target: OnceCell<Retained<TimerTarget>>,
     pub poll_timer: Option<Retained<NSTimer>>,
-    pub poll_target: Option<Retained<PollTarget>>,
+    pub poll_target: OnceCell<Retained<PollTarget>>,
 }
 
 pub type SharedState = Rc<RefCell<AppState>>;
@@ -114,9 +114,9 @@ impl Default for AppState {
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
             schedule_timer: None,
-            timer_target: None,
+            schedule_timer_target: OnceCell::new(),
             poll_timer: None,
-            poll_target: None,
+            poll_target: OnceCell::new(),
         }
     }
 }
@@ -158,9 +158,9 @@ impl AppState {
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
             schedule_timer: None,
-            timer_target: None,
+            schedule_timer_target: OnceCell::new(),
             poll_timer: None,
-            poll_target: None,
+            poll_target: OnceCell::new(),
         }))
     }
 }
