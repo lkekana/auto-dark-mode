@@ -11,7 +11,7 @@ pub struct CustomSchedule {
     pub end_minute: u8,
 }
 
-pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
+pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
     let bundle = NSBundle::mainBundle();
     if let Some(id) = bundle.bundleIdentifier() {
         info!("Bundle ID: {}", id);
@@ -31,6 +31,13 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
         _ => ScheduleType::SunsetSunrise,
     };
 
+    let last_used_type_int = defaults.integerForKey(ns_string!("LastUsedScheduleType"));
+    let last_used_schedule_type = match last_used_type_int {
+        1 => ScheduleType::NightShiftSync,
+        2 => ScheduleType::CustomSchedule,
+        3 => ScheduleType::Disabled,
+        _ => ScheduleType::SunsetSunrise,
+    };
     let custom = Some(CustomSchedule {
         start_hour: defaults.integerForKey(ns_string!("CustomStartH")) as u8,
         start_minute: defaults.integerForKey(ns_string!("CustomStartM")) as u8,
@@ -38,14 +45,22 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
         end_minute: defaults.integerForKey(ns_string!("CustomEndM")) as u8,
     });
 
-    (schedule_type, custom)
+    (schedule_type, custom, last_used_schedule_type)
 }
 
 pub fn save_config(state: &AppState) {
     let defaults = NSUserDefaults::standardUserDefaults();
+
     let schedule_type = state.schedule_type;
-    let custom = state.custom_schedule;
     defaults.setInteger_forKey(schedule_type as isize, ns_string!("ScheduleType"));
+
+    let last_used_schedule_type = state.last_used_schedule_type;
+    defaults.setInteger_forKey(
+        last_used_schedule_type as isize,
+        ns_string!("LastUsedScheduleType"),
+    );
+
+    let custom = state.custom_schedule;
     if let Some(c) = custom {
         defaults.setInteger_forKey(c.start_hour as isize, ns_string!("CustomStartH"));
         defaults.setInteger_forKey(c.start_minute as isize, ns_string!("CustomStartM"));

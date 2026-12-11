@@ -427,9 +427,12 @@ define_class!(
             let ivars = self.ivars();
             let mut state = ivars.state.borrow_mut();
 
-            if let Some(popup) = state.popup.get().cloned() {
+            if let Some(popup) = ivars.state.borrow().popup.get().cloned() {
+                let last_used_schedule_type = ivars.state.borrow().schedule_type;
+                ivars.state.borrow_mut().last_used_schedule_type = last_used_schedule_type;
+
                 let idx = popup.indexOfSelectedItem();
-                state.schedule_type = match idx {
+                ivars.state.borrow_mut().schedule_type = match idx {
                     0 => ScheduleType::SunsetSunrise,
                     1 => ScheduleType::NightShiftSync,
                     2 => ScheduleType::CustomSchedule,

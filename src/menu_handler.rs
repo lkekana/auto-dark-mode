@@ -38,6 +38,7 @@ define_class!(
 
             let state = self.ivars().state.clone();
             let current_schedule_type = state.borrow().schedule_type;
+            state.borrow_mut().last_used_schedule_type = current_schedule_type;
 
             let new_schedule_type = match sender.tag() as i32 {
                 x if x == ScheduleType::SunsetSunrise as i32 => ScheduleType::SunsetSunrise,

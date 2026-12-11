@@ -71,8 +71,9 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
     if system_auto_dark_mode {
         crate::appearance::disable_auto_dark_mode_sys();
 
-        // set schedule type to SunsetSunrise (default)
-        state.borrow_mut().schedule_type = ScheduleType::SunsetSunrise;
+        // set schedule type to last used
+        let last_used_schedule_type = state.borrow().last_used_schedule_type;
+        state.borrow_mut().schedule_type = last_used_schedule_type;
     }
 
     if current_dark_mode {

@@ -43,12 +43,11 @@ pub struct AppState {
     pub start_picker: OnceCell<Retained<NSDatePicker>>,
     pub end_picker: OnceCell<Retained<NSDatePicker>>,
     pub schedule_type: ScheduleType,
+    pub last_used_schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
     pub brightness_client: Retained<BrightnessSystemClient>,
     pub latest_brightness_schedule: Option<BrightnessSchedule>,
     pub night_shift_info: Option<NightShiftInfo>,
-    pub recent_latitude: Option<f64>,
-    pub recent_longitude: Option<f64>,
     pub is_dark_mode: bool,
     pub is_daytime: bool,
     pub schedule_timer: Option<Retained<NSTimer>>,
@@ -70,8 +69,6 @@ impl fmt::Debug for AppState {
                 &self.latest_brightness_schedule,
             )
             .field("night_shift_info", &self.night_shift_info)
-            .field("recent_latitude", &self.recent_latitude)
-            .field("recent_longitude", &self.recent_longitude)
             .field("is_dark_mode", &self.is_dark_mode)
             .field("is_daytime", &self.is_daytime)
             .finish_non_exhaustive()
@@ -81,7 +78,8 @@ impl fmt::Debug for AppState {
 impl Default for AppState {
     fn default() -> Self {
         let system_auto_dark_mode = check_auto_dark_mode_sys();
-        let (schedule_type, custom_schedule) = crate::config::load_config();
+        let (schedule_type, custom_schedule, last_used_schedule_type) =
+            crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
         let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
@@ -105,12 +103,11 @@ impl Default for AppState {
             } else {
                 schedule_type
             },
+            last_used_schedule_type,
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
             night_shift_info,
-            recent_latitude: None,
-            recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
             schedule_timer: None,
@@ -124,7 +121,8 @@ impl Default for AppState {
 impl AppState {
     pub fn new() -> SharedState {
         let system_auto_dark_mode = check_auto_dark_mode_sys();
-        let (schedule_type, custom_schedule) = crate::config::load_config();
+        let (schedule_type, custom_schedule, last_used_schedule_type) =
+            crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
         let is_daytime = if let Some(result) = is_daytime(&brightness_client) {
@@ -148,12 +146,11 @@ impl AppState {
             } else {
                 schedule_type
             },
+            last_used_schedule_type,
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
             night_shift_info: night_shift_info,
-            recent_latitude: None,
-            recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
             schedule_timer: None,
@@ -173,10 +170,11 @@ pub fn update_state_from_system_values(state: &SharedState) {
 
     if is_auto && !was_auto {
         info!("System Auto Dark Mode was enabled. Disabling app schedule.");
+        state.last_used_schedule_type = state.schedule_type;
         state.schedule_type = ScheduleType::Disabled;
     } else if !is_auto && was_auto {
-        info!("System Auto Dark Mode was disabled. Restoring default schedule.");
-        state.schedule_type = ScheduleType::SunsetSunrise;
+        info!("System Auto Dark Mode was disabled. Restoring last used schedule type.");
+        state.schedule_type = state.last_used_schedule_type;
     }
 
     let schedule = get_brightness_schedule(&state.brightness_client);
@@ -190,14 +188,11 @@ pub fn update_state_from_system_values(state: &SharedState) {
     if state.schedule_type == ScheduleType::NightShiftSync {
         if let (Some(old), Some(new)) = (&old_night_shift, &new_night_shift) {
             if old.is_enabled && !new.is_enabled {
-                info!("Night Shift was disabled. Falling back to Sunset/Sunrise.");
-                state.schedule_type = ScheduleType::SunsetSunrise;
+                info!("Night Shift was disabled. Falling back to last used schedule type.");
+                state.schedule_type = state.last_used_schedule_type;
             }
         }
     }
-
-    state.recent_latitude = None;
-    state.recent_longitude = None;
 
     state.is_dark_mode = check_dark_mode_sys();
     state.is_daytime = if let Some(result) = is_daytime(&state.brightness_client) {
