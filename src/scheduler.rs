@@ -1,0 +1,180 @@
+use crate::config::CustomSchedule;
+use crate::event_handlers::simple_refresh;
+use crate::night_shift::NightShiftSchedule;
+use crate::state::{AppState, ScheduleType, SharedState};
+use chrono::{Duration, Local, NaiveTime, Timelike, Utc};
+use objc2::DefinedClass;
+use objc2::rc::Retained;
+use objc2::runtime::NSObjectProtocol;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_foundation::{NSObject, NSTimer};
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SharedState]
+    pub struct TimerTarget;
+
+    unsafe impl NSObjectProtocol for TimerTarget {}
+
+    impl TimerTarget {
+        #[unsafe(method(timerFired:))]
+        fn timer_fired(&self, _timer: &NSTimer) {
+            let state = self.ivars().clone();
+            simple_refresh(&state);
+        }
+    }
+);
+
+impl TimerTarget {
+    pub fn new(mtm: MainThreadMarker, state: SharedState) -> Retained<Self> {
+        let this = mtm.alloc().set_ivars(state);
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = SharedState]
+    pub struct PollTarget;
+
+    unsafe impl NSObjectProtocol for PollTarget {}
+
+    impl PollTarget {
+        #[unsafe(method(pollFired:))]
+        fn poll_fired(&self, _timer: &NSTimer) {
+            println!("Poll timer fired, refreshing state...");
+            let state = self.ivars().clone();
+            simple_refresh(&state);
+        }
+    }
+);
+
+impl PollTarget {
+    pub fn new(mtm: MainThreadMarker, state: SharedState) -> Retained<Self> {
+        let this = mtm.alloc().set_ivars(state);
+        unsafe { msg_send![super(this), init] }
+    }
+}
+
+pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
+    match state.schedule_type {
+        ScheduleType::Disabled => None,
+        ScheduleType::SunsetSunrise => {
+            let schedule = state.latest_brightness_schedule.as_ref()?;
+            if state.is_daytime {
+                schedule.next_sunset
+            } else {
+                schedule.next_sunrise
+            }
+        }
+        ScheduleType::NightShiftSync => {
+            let schedule = state.latest_brightness_schedule.as_ref()?;
+            let info = state.night_shift_info.as_ref()?;
+            if !info.is_enabled {
+                return None;
+            }
+            match info.schedule {
+                NightShiftSchedule::SunsetToSunrise => {
+                    if state.is_daytime {
+                        schedule.next_sunset
+                    } else {
+                        schedule.next_sunrise
+                    }
+                }
+                NightShiftSchedule::Custom { from, to } => {
+                    let custom = CustomSchedule {
+                        start_hour: from.0 as u8,
+                        start_minute: from.1 as u8,
+                        end_hour: to.0 as u8,
+                        end_minute: to.1 as u8,
+                    };
+                    next_custom_schedule_time(&custom, Local::now())
+                }
+                _ => None,
+            }
+        }
+        ScheduleType::CustomSchedule => {
+            let custom = state.custom_schedule?;
+            next_custom_schedule_time(&custom, Local::now())
+        }
+    }
+}
+
+fn next_custom_schedule_time(
+    custom: &CustomSchedule,
+    now: chrono::DateTime<Local>,
+) -> Option<chrono::DateTime<Utc>> {
+    let start_time =
+        NaiveTime::from_hms_opt(custom.start_hour as u32, custom.start_minute as u32, 0)?;
+    let end_time = NaiveTime::from_hms_opt(custom.end_hour as u32, custom.end_minute as u32, 0)?;
+
+    let mut candidates = vec![];
+    for day_offset in 0..2 {
+        let date = now.date_naive() + Duration::days(day_offset);
+        if let Some(dt) = date.and_hms_opt(start_time.hour(), start_time.minute(), 0) {
+            // .and_local_timezone(Local).earliest() returns the earliest valid local time (handles DST transitions)
+            if let Some(local_dt) = dt.and_local_timezone(Local).earliest() {
+                candidates.push(local_dt.with_timezone(&Utc));
+            }
+        }
+        if let Some(dt) = date.and_hms_opt(end_time.hour(), end_time.minute(), 0) {
+            if let Some(local_dt) = dt.and_local_timezone(Local).earliest() {
+                candidates.push(local_dt.with_timezone(&Utc));
+            }
+        }
+    }
+
+    let now_utc = now.with_timezone(&Utc);
+    candidates.into_iter().filter(|&dt| dt > now_utc).min()
+}
+
+pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
+    let mut state_mut = state.borrow_mut();
+
+    if let Some(timer) = state_mut.schedule_timer.take() {
+        timer.invalidate();
+    }
+
+    let next_dt = get_next_event_time(&state_mut);
+    if let Some(next_dt) = next_dt {
+        let now = Utc::now();
+        let interval = (next_dt - now).num_seconds().max(1) as f64;
+
+        let target = TimerTarget::new(mtm, state.clone());
+        let timer = unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
+                interval,
+                &target,
+                sel!(timerFired:),
+                None,
+                false,
+            )
+        };
+        state_mut.schedule_timer = Some(timer);
+        state_mut.timer_target = Some(target);
+        println!("Scheduled next event timer for {} seconds", interval);
+    }
+}
+
+pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
+    let mut state_mut = state.borrow_mut();
+    if let Some(timer) = state_mut.poll_timer.take() {
+        timer.invalidate();
+    }
+
+    let target = PollTarget::new(mtm, state.clone());
+    let timer = unsafe {
+        NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
+            60.0,
+            &target,
+            sel!(pollFired:),
+            None,
+            true,
+        )
+    };
+    state_mut.poll_timer = Some(timer);
+    state_mut.poll_target = Some(target);
+    println!("Started 60s Night Shift poll timer");
+}

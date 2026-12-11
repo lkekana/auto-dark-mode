@@ -2,9 +2,7 @@
 
 use crate::appearance::toggle_dark_light_mode;
 use crate::location_delegate::LocationDelegate;
-use crate::state::AppState;
-use crate::state::ScheduleType;
-use crate::state::SharedState;
+use crate::state::{ScheduleType, SharedState};
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
@@ -137,4 +135,3 @@ impl MenuHandler {
         unsafe { msg_send![super(this), init] }
     }
 }
-

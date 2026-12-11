@@ -4,10 +4,12 @@ use crate::brightness::{
 };
 use crate::config::CustomSchedule;
 use crate::night_shift::{NightShiftInfo, get_night_shift_info};
+use crate::scheduler::{PollTarget, TimerTarget};
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSMenu, NSStatusItem, NSDatePicker, NSPopUpButton};
+use objc2_app_kit::{NSDatePicker, NSMenu, NSPopUpButton, NSStatusItem};
 use objc2_core_location::CLLocationManager;
+use objc2_foundation::NSTimer;
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::rc::Rc;
@@ -32,6 +34,7 @@ impl fmt::Display for ScheduleType {
     }
 }
 
+#[derive(Clone)]
 pub struct AppState {
     pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
@@ -50,6 +53,10 @@ pub struct AppState {
     pub is_daytime: bool,
     pub location_manager: Retained<CLLocationManager>,
     pub location_delegate: OnceCell<Retained<crate::location_delegate::LocationDelegate>>,
+    pub schedule_timer: Option<Retained<NSTimer>>,
+    pub timer_target: Option<Retained<TimerTarget>>,
+    pub poll_timer: Option<Retained<NSTimer>>,
+    pub poll_target: Option<Retained<PollTarget>>,
 }
 
 pub type SharedState = Rc<RefCell<AppState>>;
@@ -58,14 +65,8 @@ impl fmt::Debug for AppState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppState")
             .field("system_auto_dark_mode", &self.system_auto_dark_mode)
-            .field("status_item", &"<non-debug>")
-            .field("schedule_submenu", &"<non-debug>") // Placeholder for non-debug field
-            .field("popup", &"<non-debug>") // Placeholder for non-debug field
-            .field("start_picker", &"<non-debug>") // Placeholder for non-debug field
-            .field("end_picker", &"<non-debug>") // Placeholder for non-debug field
             .field("schedule_type", &self.schedule_type)
             .field("custom_schedule", &self.custom_schedule)
-            .field("brightness_client", &"<non-debug>") // Placeholder for non-debug field
             .field(
                 "latest_brightness_schedule",
                 &self.latest_brightness_schedule,
@@ -75,15 +76,7 @@ impl fmt::Debug for AppState {
             .field("recent_longitude", &self.recent_longitude)
             .field("is_dark_mode", &self.is_dark_mode)
             .field("is_daytime", &self.is_daytime)
-            .field(
-                "location_manager",
-                &"<non-debug>", // Placeholder for non-debug field
-            )
-            .field(
-                "location_delegate",
-                &"<non-debug>", // Placeholder for non-debug field
-            )
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -118,13 +111,17 @@ impl Default for AppState {
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
-            night_shift_info: night_shift_info,
+            night_shift_info,
             recent_latitude: None,
             recent_longitude: None,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
             location_manager: manager,
             location_delegate: OnceCell::new(),
+            schedule_timer: None,
+            timer_target: None,
+            poll_timer: None,
+            poll_target: None,
         }
     }
 }
@@ -168,6 +165,56 @@ impl AppState {
             is_daytime,
             location_manager: manager,
             location_delegate: OnceCell::new(),
+            schedule_timer: None,
+            timer_target: None,
+            poll_timer: None,
+            poll_target: None,
         }))
     }
+}
+
+pub fn update_state_from_system_values(state: &SharedState) {
+    // let mut state_mut = state.borrow_mut();
+    let state = &mut *state.borrow_mut();
+    let was_auto = state.system_auto_dark_mode;
+    let is_auto = check_auto_dark_mode_sys();
+    state.system_auto_dark_mode = is_auto;
+
+    if is_auto && !was_auto {
+        println!("System Auto Dark Mode was enabled. Disabling app schedule.");
+        state.schedule_type = ScheduleType::Disabled;
+    } else if !is_auto && was_auto {
+        println!("System Auto Dark Mode was disabled. Restoring default schedule.");
+        state.schedule_type = ScheduleType::SunsetSunrise;
+    }
+
+    let schedule = get_brightness_schedule(&state.brightness_client);
+    state.latest_brightness_schedule = schedule.clone();
+
+    let old_night_shift = state.night_shift_info.clone();
+    let new_night_shift = get_night_shift_info();
+
+    state.night_shift_info = new_night_shift.clone();
+
+    if state.schedule_type == ScheduleType::NightShiftSync {
+        if let (Some(old), Some(new)) = (&old_night_shift, &new_night_shift) {
+            if old.is_enabled && !new.is_enabled {
+                println!("Night Shift was disabled. Falling back to Sunset/Sunrise.");
+                state.schedule_type = ScheduleType::SunsetSunrise;
+            }
+        }
+    }
+
+    state.recent_latitude = None;
+    state.recent_longitude = None;
+
+    state.is_dark_mode = check_dark_mode_sys();
+    state.is_daytime = if let Some(result) = is_daytime(&state.brightness_client) {
+        result
+    } else {
+        schedule
+            .as_ref()
+            .and_then(|s| s.is_system_daytime)
+            .unwrap_or(false)
+    };
 }

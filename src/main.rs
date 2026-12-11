@@ -4,10 +4,12 @@ mod app_delegate;
 mod appearance;
 mod brightness;
 mod config;
+mod event_handlers;
 mod location_delegate;
 mod menu_builder;
 mod menu_handler;
 mod night_shift;
+mod scheduler;
 mod state;
 mod utils;
 
@@ -62,6 +64,9 @@ fn main() {
     //     let future = NSDate::dateWithTimeIntervalSinceNow(10.0);
     //     run_loop.runUntilDate(&future);
     // }
+
+    // timer (every 60s) for Night Shift polling
+    scheduler::setup_poll_timer(&shared_state, mtm);
 
     let _keep_alive = (menu_handler, delegate);
     app.run();

@@ -1,7 +1,7 @@
+use crate::state::{ScheduleType, SharedState};
 use objc2::runtime::Bool;
 use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
 use objc2_foundation::{MainThreadMarker, NSArray};
-use crate::state::SharedState;
 
 pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
     // Get the shared NSApplication and its effective appearance

@@ -1,0 +1,71 @@
+use crate::app_delegate::update_config_window_state;
+use crate::appearance::toggle_dark_light_mode;
+use crate::menu_builder::update_menu;
+use crate::state::{AppState, ScheduleType, SharedState, update_state_from_system_values};
+use chrono::{Local, Timelike};
+use objc2::MainThreadMarker;
+use std::time::Instant;
+
+pub fn theme_update_needed(state: &AppState) -> bool {
+    let is_dark_mode = state.is_dark_mode;
+    let is_daytime = state.is_daytime;
+
+    match state.schedule_type {
+        ScheduleType::Disabled => false,
+        ScheduleType::SunsetSunrise => is_daytime && is_dark_mode || !is_daytime && !is_dark_mode,
+        ScheduleType::NightShiftSync => {
+            if let Some(night_shift_info) = &state.night_shift_info {
+                night_shift_info.is_active != is_dark_mode
+            } else {
+                false
+            }
+        }
+        ScheduleType::CustomSchedule => {
+            if let Some(custom_schedule) = &state.custom_schedule {
+                let now = Local::now();
+                let now_mins = now.hour() * 60 + now.minute();
+                let start_mins =
+                    custom_schedule.start_hour as u32 * 60 + custom_schedule.start_minute as u32;
+                let end_mins =
+                    custom_schedule.end_hour as u32 * 60 + custom_schedule.end_minute as u32;
+
+                let should_be_dark_mode = if start_mins <= end_mins {
+                    now_mins >= start_mins && now_mins < end_mins
+                } else {
+                    now_mins >= start_mins || now_mins < end_mins
+                };
+                return should_be_dark_mode && !is_dark_mode
+                    || !should_be_dark_mode && is_dark_mode;
+            } else {
+                false
+            }
+        }
+    }
+}
+
+pub fn simple_refresh(state: &SharedState) {
+    let start = Instant::now();
+    // update state
+    update_state_from_system_values(state);
+    let latest_state = state.borrow().clone();
+
+    // invalidate old timers if needed
+
+    // schedule next exact timer
+    if let Some(mtm) = MainThreadMarker::new() {
+        crate::scheduler::schedule_next_event(state, mtm);
+    }
+
+    // update UI
+    update_config_window_state(&latest_state);
+    update_menu(&latest_state);
+
+    // change theme if necessary
+    if theme_update_needed(&latest_state) {
+        println!("Theme update needed, toggling dark/light mode...");
+        toggle_dark_light_mode(state);
+    }
+
+    let runtime = start.elapsed();
+    println!("Poll refresh completed in {:?}", runtime);
+}

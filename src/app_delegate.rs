@@ -1,22 +1,35 @@
 #![deny(unsafe_op_in_unsafe_fn)]
-use crate::state::{ScheduleType, SharedState, AppState};
-use std::cell::RefCell;
+use crate::event_handlers::simple_refresh;
+use crate::state::{AppState, ScheduleType, SharedState};
+use std::cell::{OnceCell, RefCell};
 
+use block2::RcBlock;
 use chrono::{DateTime, Local, Timelike};
+use objc2::DeclaredClass;
 use objc2::rc::Retained;
-use objc2::runtime::NSObject;
+use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSAlertStyle, NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate,
     NSAutoresizingMaskOptions, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor,
-    NSControlStateValueOff, NSControlStateValueOn, NSDatePicker, NSDatePickerElementFlags, NSFont,
-    NSPopUpButton, NSTextAlignment, NSTextField, NSWindow, NSWindowDelegate, NSWindowStyleMask,
+    NSDatePicker, NSDatePickerElementFlags, NSFont, NSPopUpButton, NSTextAlignment, NSTextField,
+    NSWindow, NSWindowDelegate, NSWindowStyleMask,
+};
+use objc2_app_kit::{
+    NSWorkspace, NSWorkspaceScreensDidWakeNotification,
+    NSWorkspaceSessionDidBecomeActiveNotification,
 };
 use objc2_foundation::{
-    NSCalendar, NSCalendarUnit, NSDate, NSDateComponents, NSInteger, NSNotification,
-    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, ns_string, NSNotificationCenter
+    NSCalendar, NSDateComponents, NSDistributedNotificationCenter, NSInteger, NSNotification,
+    NSNotificationCenter, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
+    ns_string,
 };
-use objc2_app_kit::NSWorkspaceScreensDidWakeNotification;
+use std::ptr::NonNull;
+
+use objc2_foundation::{
+    NSCalendarDayChangedNotification, NSSystemClockDidChangeNotification,
+    NSSystemTimeZoneDidChangeNotification, NSTimeZone,
+};
 
 const WINDOW_WIDTH: f64 = 320.0;
 const WINDOW_HEIGHT: f64 = 210.0;
@@ -33,6 +46,8 @@ const BUTTON_WIDTH: f64 = 120.0;
 pub struct AppDelegateIvars {
     pub window: RefCell<Option<Retained<NSWindow>>>,
     pub state: SharedState,
+    nc_observers: OnceCell<[Retained<ProtocolObject<dyn NSObjectProtocol>>; 3]>,
+    nc_shared_observers: OnceCell<[Retained<ProtocolObject<dyn NSObjectProtocol>>; 3]>,
 }
 
 define_class!(
@@ -51,18 +66,108 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             println!("App finished launching");
+            let ivars = self.ivars();
 
-            let nc = unsafe { NSNotificationCenter::defaultCenter() };
-            
-            // Register for Display Wake events
-            unsafe {
-                nc.addObserver_selector_name_object(
-                    self,
-                    sel!(displayDidWake:),
-                    Some(&NSWorkspaceScreensDidWakeNotification),
+            let nc = NSNotificationCenter::defaultCenter();
+            let nc_shared = NSWorkspace::sharedWorkspace().notificationCenter();
+            let dnc = NSDistributedNotificationCenter::defaultCenter();
+            let main_queue = NSOperationQueue::mainQueue();
+
+            let state_wake = ivars.state.clone();
+            let wake_observer_block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+                let _notif = unsafe { notification.as_ref() };
+                println!("Display did wake!");
+                simple_refresh(&state_wake);
+            });
+
+            let state_tz = ivars.state.clone();
+            let tz_observer_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                    NSTimeZone::resetSystemTimeZone();
+                    let tz = NSTimeZone::systemTimeZone();
+                    println!("System time zone changed to: {:?}", tz.name());
+                    simple_refresh(&state_tz);
+            });
+
+            let state_sys_time = ivars.state.clone();
+            let sys_time_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                println!("System clock changed!");
+                simple_refresh(&state_sys_time);
+            });
+
+            let state_day_changed = ivars.state.clone();
+            let day_changed_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                println!("Day changed!");
+                simple_refresh(&state_day_changed);
+            });
+
+            let state_user_active = ivars.state.clone();
+            let user_active_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+                println!("User session became active!");
+                simple_refresh(&state_user_active);
+            });
+
+            let state_theme = ivars.state.clone();
+            let theme_observer_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                println!("System appearance changed!");
+                simple_refresh(&state_theme);
+            });
+
+            let tz_observer = unsafe {
+                nc.addObserverForName_object_queue_usingBlock(
+                    Some(NSSystemTimeZoneDidChangeNotification),
                     None,
-                );
-            }
+                    Some(&main_queue),
+                    &tz_observer_block,
+                )
+            };
+
+            let wake_observer = unsafe {
+                nc_shared.addObserverForName_object_queue_usingBlock(
+                    Some(NSWorkspaceScreensDidWakeNotification),
+                    None,
+                    Some(&main_queue),
+                    &wake_observer_block,
+                )
+            };
+
+            let sys_time_observer = unsafe {
+                nc.addObserverForName_object_queue_usingBlock(
+                    Some(NSSystemClockDidChangeNotification),
+                    None,
+                    Some(&main_queue),
+                    &sys_time_block,
+                )
+            };
+
+            let day_changed_observer = unsafe {
+                nc.addObserverForName_object_queue_usingBlock(
+                    Some(NSCalendarDayChangedNotification),
+                    None,
+                    Some(&main_queue),
+                    &day_changed_block,
+                )
+            };
+
+            let user_active_observer = unsafe {
+                nc_shared.addObserverForName_object_queue_usingBlock(
+                    Some(NSWorkspaceSessionDidBecomeActiveNotification),
+                    None,
+                    Some(&main_queue),
+                    &user_active_block,
+                )
+            };
+
+            let theme_observer = unsafe {
+                dnc.addObserverForName_object_queue_usingBlock(
+                    Some(ns_string!("AppleInterfaceThemeChangedNotification")),
+                    None,
+                    Some(&main_queue),
+                    &theme_observer_block,
+                )
+            };
+
+            let _ = self.ivars().nc_observers.set([tz_observer, sys_time_observer, day_changed_observer]);
+            let _ = self.ivars().nc_shared_observers.set([wake_observer, user_active_observer, theme_observer]);
         }
     }
 
@@ -271,9 +376,9 @@ define_class!(
             view.addSubview(&cancel_btn);
 
             // Store in state
-            ivars.state.borrow().popup.set(popup.clone());
-            ivars.state.borrow().start_picker.set(start_picker.clone());
-            ivars.state.borrow().end_picker.set(end_picker.clone());
+            let _ = ivars.state.borrow().popup.set(popup.clone());
+            let _ = ivars.state.borrow().start_picker.set(start_picker.clone());
+            let _ = ivars.state.borrow().end_picker.set(end_picker.clone());
 
 
             // Show the window.
@@ -329,7 +434,6 @@ define_class!(
             if state.schedule_type == ScheduleType::CustomSchedule {
                 if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
                     let mtm = self.mtm();
-                    let cal = NSCalendar::currentCalendar();
                     println!("Start time: {:?}", start.dateValue());
                     let start_dt: DateTime<Local> = {
                         let start_utc = crate::utils::nsdate_to_utc(Some(start.dateValue() ));
@@ -377,6 +481,13 @@ define_class!(
                 win.close();
             }
         }
+
+        #[unsafe(method(displayDidWake:))]
+        fn display_did_wake(&self, _notification: &NSNotification) {
+            println!("Display woke up! Re-evaluating schedule...");
+            let state = self.ivars().state.clone();
+            simple_refresh(&state);
+        }
     }
 
     // SAFETY: `NSWindowDelegate` has no safety requirements.
@@ -403,6 +514,8 @@ impl Delegate {
         let this = mtm.alloc().set_ivars(AppDelegateIvars {
             window: RefCell::new(None),
             state,
+            nc_observers: OnceCell::new(),
+            nc_shared_observers: OnceCell::new(),
         });
 
         // SAFETY: The signature of `NSObject`'s `init` method is correct.
@@ -418,17 +531,18 @@ pub fn update_config_window_state(state: &AppState) {
             ScheduleType::CustomSchedule => 2,
             ScheduleType::Disabled => 3,
         };
-        unsafe {
-            if state.system_auto_dark_mode {
-                popup.setEnabled(false);
-            } else {
-                popup.setEnabled(true);
-            }
-            popup.selectItemAtIndex(current_idx);
+        if state.system_auto_dark_mode {
+            popup.setEnabled(false);
+        } else {
+            popup.setEnabled(true);
         }
+        popup.selectItemAtIndex(current_idx);
     }
 
-    if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
+    if let (Some(start), Some(end)) = (
+        state.start_picker.get().cloned(),
+        state.end_picker.get().cloned(),
+    ) {
         let is_custom = state.schedule_type == ScheduleType::CustomSchedule;
         start.setEnabled(is_custom);
         end.setEnabled(is_custom);
