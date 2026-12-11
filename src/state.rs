@@ -3,7 +3,7 @@ use crate::brightness::{
     BrightnessSchedule, BrightnessSystemClient, get_brightness_schedule, is_daytime,
 };
 use crate::config::CustomSchedule;
-use crate::night_shift::{NightShiftInfo, get_night_shift_info};
+use crate::night_shift::{CBBlueLightClient, NightShiftInfo, get_night_shift_info};
 use crate::scheduler::{PollTarget, TimerTarget};
 use log::info;
 use objc2::AnyThread;
@@ -47,6 +47,7 @@ pub struct AppState {
     pub custom_schedule: Option<CustomSchedule>,
     pub brightness_client: Retained<BrightnessSystemClient>,
     pub latest_brightness_schedule: Option<BrightnessSchedule>,
+    pub blue_light_client: Retained<CBBlueLightClient>,
     pub night_shift_info: Option<NightShiftInfo>,
     pub is_dark_mode: bool,
     pub is_daytime: bool,
@@ -90,7 +91,8 @@ impl Default for AppState {
                 .and_then(|s| s.is_system_daytime)
                 .unwrap_or(false)
         };
-        let night_shift_info = get_night_shift_info();
+        let blue_light_client = CBBlueLightClient::init(CBBlueLightClient::alloc());
+        let night_shift_info = get_night_shift_info(&blue_light_client);
         Self {
             system_auto_dark_mode,
             status_item: OnceCell::new(),
@@ -107,6 +109,7 @@ impl Default for AppState {
             custom_schedule,
             brightness_client,
             latest_brightness_schedule: schedule,
+            blue_light_client,
             night_shift_info,
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
@@ -133,7 +136,8 @@ impl AppState {
                 .and_then(|s| s.is_system_daytime)
                 .unwrap_or(false)
         };
-        let night_shift_info = get_night_shift_info();
+        let blue_light_client = CBBlueLightClient::init(CBBlueLightClient::alloc());
+        let night_shift_info = get_night_shift_info(&blue_light_client);
         Rc::new(RefCell::new(Self {
             system_auto_dark_mode,
             status_item: OnceCell::new(),
@@ -181,7 +185,7 @@ pub fn update_state_from_system_values(state: &SharedState) {
     state.latest_brightness_schedule = schedule.clone();
 
     let old_night_shift = state.night_shift_info.clone();
-    let new_night_shift = get_night_shift_info();
+    let new_night_shift = get_night_shift_info(&state.blue_light_client);
 
     state.night_shift_info = new_night_shift.clone();
 

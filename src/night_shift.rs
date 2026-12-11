@@ -104,7 +104,7 @@ extern_methods!(
     }
 );
 
-pub fn get_night_shift_info() -> Option<NightShiftInfo> {
+pub fn get_night_shift_info(client: &Retained<CBBlueLightClient>) -> Option<NightShiftInfo> {
     if !CBBlueLightClient::supports_blue_light_reduction() {
         log::warn!("Night Shift is not supported on this device.");
         return None;
