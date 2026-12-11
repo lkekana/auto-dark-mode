@@ -1,10 +1,9 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::event_handlers::simple_refresh;
 use crate::state::{AppState, ScheduleType, SharedState};
-use std::cell::{OnceCell, RefCell};
-
 use block2::RcBlock;
 use chrono::{DateTime, Local, Timelike};
+use log::{debug, info, warn};
 use objc2::DeclaredClass;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
@@ -24,12 +23,12 @@ use objc2_foundation::{
     NSNotificationCenter, NSObjectProtocol, NSOperationQueue, NSPoint, NSRect, NSSize, NSString,
     ns_string,
 };
-use std::ptr::NonNull;
-
 use objc2_foundation::{
     NSCalendarDayChangedNotification, NSSystemClockDidChangeNotification,
     NSSystemTimeZoneDidChangeNotification, NSTimeZone,
 };
+use std::cell::{OnceCell, RefCell};
+use std::ptr::NonNull;
 
 const WINDOW_WIDTH: f64 = 320.0;
 const WINDOW_HEIGHT: f64 = 210.0;
@@ -66,6 +65,7 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn did_finish_launching(&self, _notification: &NSNotification) {
             println!("App finished launching");
+            info!("App finished launching");
             let ivars = self.ivars();
 
             let nc = NSNotificationCenter::defaultCenter();
@@ -76,6 +76,7 @@ define_class!(
             let state_wake = ivars.state.clone();
             let wake_observer_block = RcBlock::new(move |notification: NonNull<NSNotification>| {
                 let _notif = unsafe { notification.as_ref() };
+                debug!("SYSTEM EVENT - NSWorkspaceScreensDidWakeNotification: Display did wake: {:?}", _notif);
                 println!("Display did wake!");
                 simple_refresh(&state_wake);
             });
@@ -84,30 +85,35 @@ define_class!(
             let tz_observer_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
                     NSTimeZone::resetSystemTimeZone();
                     let tz = NSTimeZone::systemTimeZone();
+                    debug!("SYSTEM EVENT - NSSystemTimeZoneDidChangeNotification: Time zone changed to: {:?}", tz.name());
                     println!("System time zone changed to: {:?}", tz.name());
                     simple_refresh(&state_tz);
             });
 
             let state_sys_time = ivars.state.clone();
             let sys_time_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                debug!("SYSTEM EVENT - NSSystemClockDidChangeNotification: System clock changed");
                 println!("System clock changed!");
                 simple_refresh(&state_sys_time);
             });
 
             let state_day_changed = ivars.state.clone();
             let day_changed_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                debug!("SYSTEM EVENT - NSCalendarDayChangedNotification: Calendar day changed");
                 println!("Day changed!");
                 simple_refresh(&state_day_changed);
             });
 
             let state_user_active = ivars.state.clone();
             let user_active_block = RcBlock::new(move |_notif: NonNull<NSNotification>| {
+                debug!("SYSTEM EVENT - NSWorkspaceSessionDidBecomeActiveNotification: User session became active");
                 println!("User session became active!");
                 simple_refresh(&state_user_active);
             });
 
             let state_theme = ivars.state.clone();
             let theme_observer_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
+                debug!("SYSTEM EVENT - AppleInterfaceThemeChangedNotification: System appearance changed");
                 println!("System appearance changed!");
                 simple_refresh(&state_theme);
             });
@@ -417,6 +423,7 @@ define_class!(
 
         #[unsafe(method(saveConfigClicked:))]
         fn save_config_clicked(&self, _sender: Option<&NSObject>) {
+            info!("Save button clicked. Saving configuration...");
             let ivars = self.ivars();
             let mut state = ivars.state.borrow_mut();
 
@@ -434,6 +441,7 @@ define_class!(
             if state.schedule_type == ScheduleType::CustomSchedule {
                 if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
                     let mtm = self.mtm();
+                    info!("Saving custom schedule: start={:?}, end={:?}", start.dateValue(), end.dateValue());
                     println!("Start time: {:?}", start.dateValue());
                     let start_dt: DateTime<Local> = {
                         let start_utc = crate::utils::nsdate_to_utc(Some(start.dateValue() ));
@@ -455,6 +463,7 @@ define_class!(
                             return;
                         }
                     };
+                    info!("New custom schedule (local): start={:?}, end={:?}", start_dt, end_dt);
                     println!("End time (Local): {:?}", end_dt);
 
                     state.custom_schedule = Some(crate::config::CustomSchedule {

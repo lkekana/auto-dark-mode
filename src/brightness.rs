@@ -2,6 +2,7 @@
 
 use crate::utils::nsdate_to_utc;
 use chrono::{DateTime, Utc};
+use log::{error, info, warn};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};
 use objc2::{AnyThread, extern_class, extern_methods};
@@ -73,11 +74,13 @@ pub fn get_brightness_schedule(
     // let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
     let key = ns_string!("BlueLightSunSchedule");
     let Some(prop) = client.copy_property_for_key(key) else {
+        error!("Failed to retrieve BlueLightSunSchedule");
         eprintln!("Failed to retrieve BlueLightSunSchedule");
         return None;
     };
 
     let Ok(dict) = prop.downcast::<NSDictionary>() else {
+        error!("Property was not an NSDictionary");
         eprintln!("Property was not an NSDictionary");
         return None;
     };
@@ -108,15 +111,15 @@ pub fn get_brightness_schedule(
         next_sunset: nsdate_to_utc(schedule.get("nextSunset").cloned()),
         is_system_daytime: is_daylight,
     });
-    // if let Some(ref schedule) = result {
-    //     println!("Sunrise: {:?}", schedule.sunrise);
-    //     println!("Sunset: {:?}", schedule.sunset);
-    //     println!("\nPrevious Sunrise: {:?}", schedule.previous_sunrise);
-    //     println!("Previous Sunset: {:?}", schedule.previous_sunset);
-    //     println!("\nNext Sunrise: {:?}", schedule.next_sunrise);
-    //     println!("Next Sunset: {:?}", schedule.next_sunset);
-    //     println!("Is Daytime: {:?}", schedule.is_system_daytime);
-    // }
+    if let Some(ref schedule) = result {
+        info!("Sunrise: {:?}", schedule.sunrise);
+        info!("Sunset: {:?}", schedule.sunset);
+        info!("\nPrevious Sunrise: {:?}", schedule.previous_sunrise);
+        info!("Previous Sunset: {:?}", schedule.previous_sunset);
+        info!("\nNext Sunrise: {:?}", schedule.next_sunrise);
+        info!("Next Sunset: {:?}", schedule.next_sunset);
+        info!("Is Daytime: {:?}", schedule.is_system_daytime);
+    }
     result
 }
 
@@ -195,6 +198,7 @@ pub fn is_daytime(client: &Retained<BrightnessSystemClient>) -> Option<bool> {
         // semantic surprises, not staleness).
         if let Some(sys) = schedule.is_system_daytime {
             if sys != day {
+                warn!("sun-schedule disagrees with isDaylight; investigate");
                 eprintln!("sun-schedule disagrees with isDaylight; investigate");
             }
         }

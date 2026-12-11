@@ -38,7 +38,6 @@ define_class!(
 
             let state = self.ivars().state.clone();
             let current_schedule_type = state.borrow().schedule_type;
-            println!("current_schedule_type={:?}", current_schedule_type);
 
             let new_schedule_type = match sender.tag() as i32 {
                 x if x == ScheduleType::SunsetSunrise as i32 => ScheduleType::SunsetSunrise,
@@ -46,6 +45,7 @@ define_class!(
                 x if x == ScheduleType::CustomSchedule as i32 => ScheduleType::CustomSchedule,
                 x if x == ScheduleType::Disabled as i32 => ScheduleType::Disabled,
                 _ => {
+                    log::error!("Invalid schedule type tag: {}", sender.tag());
                     eprintln!("Invalid schedule type tag: {}", sender.tag());
                     return;
                 }
@@ -89,15 +89,8 @@ define_class!(
         fn item_toggle_dark_light_mode(&self, sender: &NSMenuItem) {
             let state = self.ivars().state.clone();
             let current_is_dark_mode = state.borrow().is_dark_mode;
-            println!("current_is_dark_mode={}", current_is_dark_mode);
-            if current_is_dark_mode {
-                println!("Changing to light mode");
-            } else {
-                println!("Changing to dark mode");
-            }
 
             let new_mode = toggle_dark_light_mode(&state);
-
             let new_mode_text = format!(
                 "Toggle {} Mode",
                 if new_mode { "Light" } else { "Dark" }

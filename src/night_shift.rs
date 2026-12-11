@@ -105,12 +105,8 @@ extern_methods!(
 );
 
 pub fn get_night_shift_info() -> Option<NightShiftInfo> {
-    println!("Checking Night Shift status...");
-    println!(
-        "Supports Night Shift: {}",
-        CBBlueLightClient::supports_blue_light_reduction()
-    );
     if !CBBlueLightClient::supports_blue_light_reduction() {
+        log::warn!("Night Shift is not supported on this device.");
         return None;
     }
 
@@ -121,9 +117,6 @@ pub fn get_night_shift_info() -> Option<NightShiftInfo> {
     if !ok {
         return None;
     }
-
-    println!("Retrieved BlueLightStatus");
-    println!("Status: {:?}", status);
 
     let schedule = match status.mode {
         0 => NightShiftSchedule::Off,

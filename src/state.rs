@@ -5,6 +5,7 @@ use crate::brightness::{
 use crate::config::CustomSchedule;
 use crate::night_shift::{NightShiftInfo, get_night_shift_info};
 use crate::scheduler::{PollTarget, TimerTarget};
+use log::info;
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSDatePicker, NSMenu, NSPopUpButton, NSStatusItem};
@@ -122,7 +123,6 @@ impl Default for AppState {
 
 impl AppState {
     pub fn new() -> SharedState {
-        println!("Initializing AppState...");
         let system_auto_dark_mode = check_auto_dark_mode_sys();
         let (schedule_type, custom_schedule) = crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
@@ -172,10 +172,10 @@ pub fn update_state_from_system_values(state: &SharedState) {
     state.system_auto_dark_mode = is_auto;
 
     if is_auto && !was_auto {
-        println!("System Auto Dark Mode was enabled. Disabling app schedule.");
+        info!("System Auto Dark Mode was enabled. Disabling app schedule.");
         state.schedule_type = ScheduleType::Disabled;
     } else if !is_auto && was_auto {
-        println!("System Auto Dark Mode was disabled. Restoring default schedule.");
+        info!("System Auto Dark Mode was disabled. Restoring default schedule.");
         state.schedule_type = ScheduleType::SunsetSunrise;
     }
 
@@ -190,7 +190,7 @@ pub fn update_state_from_system_values(state: &SharedState) {
     if state.schedule_type == ScheduleType::NightShiftSync {
         if let (Some(old), Some(new)) = (&old_night_shift, &new_night_shift) {
             if old.is_enabled && !new.is_enabled {
-                println!("Night Shift was disabled. Falling back to Sunset/Sunrise.");
+                info!("Night Shift was disabled. Falling back to Sunset/Sunrise.");
                 state.schedule_type = ScheduleType::SunsetSunrise;
             }
         }

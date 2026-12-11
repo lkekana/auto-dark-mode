@@ -12,15 +12,22 @@ mod scheduler;
 mod state;
 mod utils;
 
+use log::{info, warn};
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSStatusBar, NSVariableStatusItemLength,
 };
 use objc2_foundation::{NSDate, NSRunLoop, ns_string};
+use oslog::OsLogger;
 use state::AppState;
 
 fn main() {
+    OsLogger::new("com.lkekana.autodarkmode")
+        .level_filter(log::LevelFilter::Debug)
+        .init()
+        .unwrap();
+    info!("Starting autodarkmode...");
     let mtm = MainThreadMarker::new().unwrap();
     let app = NSApplication::sharedApplication(mtm);
     let shared_state = AppState::new();
@@ -46,9 +53,11 @@ fn main() {
 
     let (menu, menu_handler, delegate) = menu_builder::build_menu(mtm, &shared_state, delegate);
     status_item.setMenu(Some(&menu));
+    info!("Menu built successfully");
 
     // timer (every 60s) for Night Shift polling
     scheduler::setup_poll_timer(&shared_state, mtm);
+    info!("Poll timer set up successfully");
 
     let _keep_alive = (menu_handler, delegate);
     app.run();

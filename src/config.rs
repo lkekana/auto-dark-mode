@@ -1,4 +1,5 @@
 use crate::state::{AppState, ScheduleType};
+use log::info;
 use objc2_foundation::NSBundle;
 use objc2_foundation::{NSUserDefaults, ns_string};
 
@@ -13,9 +14,9 @@ pub struct CustomSchedule {
 pub fn load_config() -> (ScheduleType, Option<CustomSchedule>) {
     let bundle = NSBundle::mainBundle();
     if let Some(id) = bundle.bundleIdentifier() {
-        println!("Bundle ID: {}", id);
+        info!("Bundle ID: {}", id);
     } else {
-        println!("No bundle identifier found.");
+        info!("No bundle identifier found.");
     }
 
     let defaults = NSUserDefaults::standardUserDefaults();

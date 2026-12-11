@@ -3,6 +3,7 @@ use crate::event_handlers::simple_refresh;
 use crate::night_shift::NightShiftSchedule;
 use crate::state::{AppState, ScheduleType, SharedState};
 use chrono::{Duration, Local, NaiveTime, Timelike, Utc};
+use log::info;
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::NSObjectProtocol;
@@ -44,7 +45,7 @@ define_class!(
     impl PollTarget {
         #[unsafe(method(pollFired:))]
         fn poll_fired(&self, _timer: &NSTimer) {
-            println!("Poll timer fired, refreshing state...");
+            info!("Poll timer fired, refreshing state...");
             let state = self.ivars().clone();
             simple_refresh(&state);
         }
@@ -93,6 +94,7 @@ pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
         ScheduleType::Disabled => None,
         ScheduleType::SunsetSunrise => {
             let schedule = state.latest_brightness_schedule.as_ref()?;
+            info!("Next event time (Sunset/Sunrise): {:?}", schedule);
             if state.is_daytime {
                 next_event_from_schedule(schedule.sunset, schedule.next_sunset)
             } else {
@@ -169,6 +171,7 @@ pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
 
     let next_dt = get_next_event_time(&state_mut);
     if let Some(next_dt) = next_dt {
+        info!("Next event time: {}", next_dt);
         let now = Utc::now();
         let interval = (next_dt - now).num_seconds().max(1) as f64;
 
@@ -184,7 +187,7 @@ pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
         };
         state_mut.schedule_timer = Some(timer);
         state_mut.timer_target = Some(target);
-        println!("Scheduled next event timer for {} seconds", interval);
+        info!("Scheduled next event timer for {} seconds", interval);
     }
 }
 
@@ -206,5 +209,5 @@ pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
     };
     state_mut.poll_timer = Some(timer);
     state_mut.poll_target = Some(target);
-    println!("Started 60s Night Shift poll timer");
+    info!("Started 60s Night Shift poll timer");
 }

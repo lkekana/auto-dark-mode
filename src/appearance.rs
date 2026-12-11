@@ -1,4 +1,5 @@
 use crate::state::{ScheduleType, SharedState};
+use log::{info, warn};
 use objc2::runtime::Bool;
 use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
 use objc2_foundation::{MainThreadMarker, NSArray};
@@ -13,7 +14,7 @@ pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
         let names = NSArray::from_slice(&[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]);
 
         if let Some(best_match) = appearance.bestMatchFromAppearancesWithNames(&names) {
-            println!("Best match appearance: {:?}", best_match);
+            info!("Best match appearance: {:?}", best_match);
             return &*best_match == NSAppearanceNameDarkAqua;
         }
     }
@@ -31,13 +32,13 @@ unsafe extern "C" {
 
 pub fn check_dark_mode_sys() -> bool {
     let is_dark = unsafe { SLSGetAppearanceThemeLegacy().as_bool() };
-    println!("SLS Dark mode: is_dark={}", is_dark);
+    info!("SLS Dark mode: is_dark={}", is_dark);
     is_dark
 }
 
 pub fn check_auto_dark_mode_sys() -> bool {
     let is_auto = unsafe { SLSGetAppearanceThemeSwitchesAutomatically().as_bool() };
-    println!("SLS Auto Dark mode: is_auto={}", is_auto);
+    info!("SLS Auto Dark mode: is_auto={}", is_auto);
     is_auto
 }
 
@@ -64,7 +65,7 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
     };
 
     if system_auto_dark_mode {
-        println!("System auto dark mode is enabled, we will disable and override it");
+        warn!("System auto dark mode is enabled, we will disable and override it");
     }
 
     if system_auto_dark_mode {
@@ -81,7 +82,7 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
     }
 
     let new_dark_mode = !current_dark_mode;
-    println!("Toggling dark mode to {}", new_dark_mode);
+    info!("Toggling dark mode to {}", new_dark_mode);
     state.borrow_mut().is_dark_mode = new_dark_mode;
 
     if let Some(mtm) = MainThreadMarker::new() {
