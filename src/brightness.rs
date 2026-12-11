@@ -57,6 +57,13 @@ extern_methods!(
         // it returns a +1 retained object.
         #[unsafe(method_id(copyPropertyForKey:))]
         pub fn copy_property_for_key(&self, key: &NSString) -> Option<Retained<AnyObject>>;
+
+        // #[unsafe(method(registerNotificationBlock:forProperties:))]
+        // pub fn register_notification_block_for_properties(
+        //     &self,
+        //     callback: &block2::Block<dyn Fn()>,
+        //     properties: &NSArray<NSString>,
+        // );
     }
 );
 
@@ -114,33 +121,69 @@ pub fn get_brightness_schedule(
 }
 
 /// None = "this snapshot cannot decide for `now`" -> refetch / fall back.
+// pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool> {
+//     let mut events: Vec<(DateTime<Utc>, bool)> = [
+//         // bool: true = sunrise
+//         (s.previous_sunrise, true),
+//         (s.previous_sunset, false),
+//         (s.sunrise, true),
+//         (s.sunset, false),
+//         (s.next_sunrise, true),
+//         (s.next_sunset, false),
+//     ]
+//     .into_iter()
+//     .filter_map(|(t, is_rise)| t.map(|t| (t, is_rise)))
+//     .collect();
+
+//     events.sort_by_key(|&(t, _)| t);
+
+//     // Sunrise/sunset must strictly alternate (as the sun does), if not, then the data isn't what we expect and we can't make a decision.
+//     if events.windows(2).any(|w| w[0].1 == w[1].1) {
+//         return None;
+//     }
+
+//     // The window must bracket `now` (time is between sunrise & sunset, or vice versa): something known in the past AND in the future.
+//     let most_recent_past_event = events.iter().rev().find(|&&(t, _)| t <= now)?;
+//     if events.last()?.0 <= now {
+//         return None; // data is received is stale: nothing known after `now`
+//     }
+//     Some(most_recent_past_event.1) // day if and only if the most recent event is a sunrise
+// }
+
 pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool> {
-    let mut events: Vec<(DateTime<Utc>, bool)> = [
-        // bool: true = sunrise
+    let events = [
         (s.previous_sunrise, true),
         (s.previous_sunset, false),
         (s.sunrise, true),
         (s.sunset, false),
         (s.next_sunrise, true),
         (s.next_sunset, false),
-    ]
-    .into_iter()
-    .filter_map(|(t, is_rise)| t.map(|t| (t, is_rise)))
-    .collect();
+    ];
 
-    events.sort_by_key(|&(t, _)| t);
+    let mut latest_past_event: Option<(DateTime<Utc>, bool)> = None;
+    let mut has_future_event = false;
 
-    // Sunrise/sunset must strictly alternate (as the sun does), if not, then the data isn't what we expect and we can't make a decision.
-    if events.windows(2).any(|w| w[0].1 == w[1].1) {
-        return None;
+    for (time, is_rise) in events {
+        if let Some(t) = time {
+            if t <= now {
+                if let Some((latest_t, _)) = latest_past_event {
+                    if t > latest_t {
+                        latest_past_event = Some((t, is_rise));
+                    }
+                } else {
+                    latest_past_event = Some((t, is_rise));
+                }
+            } else {
+                has_future_event = true;
+            }
+        }
     }
 
-    // The window must bracket `now` (time is between sunrise & sunset, or vice versa): something known in the past AND in the future.
-    let most_recent_past_event = events.iter().rev().find(|&&(t, _)| t <= now)?;
-    if events.last()?.0 <= now {
-        return None; // data is received is stale: nothing known after `now`
+    if !has_future_event {
+        return None; // Data is stale
     }
-    Some(most_recent_past_event.1) // day if and only if the most recent event is a sunrise
+
+    latest_past_event.map(|(_, is_rise)| is_rise)
 }
 
 pub fn is_daytime(client: &Retained<BrightnessSystemClient>) -> Option<bool> {
