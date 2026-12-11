@@ -2,6 +2,7 @@
 use crate::app_delegate::Delegate;
 use crate::menu_handler::MenuHandler;
 use crate::night_shift::NightShiftSchedule;
+use crate::scheduler;
 use crate::state::{AppState, ScheduleType, SharedState};
 use chrono::Local;
 use chrono::Timelike;
@@ -39,9 +40,11 @@ pub fn get_next_event_text(state: &AppState) -> String {
                     match night_shift_info.schedule {
                         NightShiftSchedule::SunsetToSunrise => {
                             let (next_time, event_name) = if is_daytime {
-                                (schedule.next_sunset, "Sunset")
+                                let next = scheduler::next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                                (next, "Sunset")
                             } else {
-                                (schedule.next_sunrise, "Sunrise")
+                                let next = scheduler::next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
+                                (next, "Sunrise")
                             };
 
                             let time_str = next_time
@@ -111,9 +114,11 @@ pub fn get_next_event_text(state: &AppState) -> String {
 
             ScheduleType::SunsetSunrise => {
                 let (next_time, event_name) = if is_daytime {
-                    (schedule.next_sunset, "Sunset")
+                    let next = scheduler::next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                    (next, "Sunset")
                 } else {
-                    (schedule.next_sunrise, "Sunrise")
+                    let next = scheduler::next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
+                    (next, "Sunrise")
                 };
 
                 let time_str = next_time

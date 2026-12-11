@@ -58,15 +58,45 @@ impl PollTarget {
     }
 }
 
+pub fn next_event_from_schedule(event: Option<chrono::DateTime<Utc>>, next_event: Option<chrono::DateTime<Utc>>) -> Option<chrono::DateTime<Utc>> {
+    let now = Utc::now();
+    match (event, next_event) {
+        (Some(e), Some(ne)) => {
+            if e > now {
+                Some(e)
+            } else if ne > now {
+                Some(ne)
+            } else {
+                None
+            }
+        }
+        (Some(e), None) => {
+            if e > now {
+                Some(e)
+            } else {
+                None
+            }
+        }
+        (None, Some(ne)) => {
+            if ne > now {
+                Some(ne)
+            } else {
+                None
+            }
+        }
+        (None, None) => None,
+    }
+}
+
 pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
     match state.schedule_type {
         ScheduleType::Disabled => None,
         ScheduleType::SunsetSunrise => {
             let schedule = state.latest_brightness_schedule.as_ref()?;
             if state.is_daytime {
-                schedule.next_sunset
+                next_event_from_schedule(schedule.sunset, schedule.next_sunset)
             } else {
-                schedule.next_sunrise
+                next_event_from_schedule(schedule.sunrise, schedule.next_sunrise)
             }
         }
         ScheduleType::NightShiftSync => {
@@ -78,9 +108,9 @@ pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
             match info.schedule {
                 NightShiftSchedule::SunsetToSunrise => {
                     if state.is_daytime {
-                        schedule.next_sunset
+                        next_event_from_schedule(schedule.sunset, schedule.next_sunset)
                     } else {
-                        schedule.next_sunrise
+                        next_event_from_schedule(schedule.sunrise, schedule.next_sunrise)
                     }
                 }
                 NightShiftSchedule::Custom { from, to } => {
