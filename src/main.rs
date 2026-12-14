@@ -12,13 +12,12 @@ mod scheduler;
 mod state;
 mod utils;
 
-use log::{info, warn};
+use log::info;
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSStatusBar, NSVariableStatusItemLength,
 };
-use objc2_foundation::{NSDate, NSRunLoop, ns_string};
 use oslog::OsLogger;
 use state::AppState;
 
@@ -46,7 +45,6 @@ fn main() {
     let _ = shared_state.borrow().status_item.set(status_item.clone());
 
     if let Some(button) = status_item.button(mtm) {
-        button.setTitle(ns_string!("Rust"));
         let image = utils::get_status_bar_icon(is_dark_mode);
         button.setImage(Some(&image));
     }

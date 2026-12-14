@@ -3,7 +3,7 @@ use crate::event_handlers::simple_refresh;
 use crate::state::{AppState, ScheduleType, SharedState};
 use block2::RcBlock;
 use chrono::{DateTime, Local, Timelike};
-use log::{debug, info, warn};
+use log::{debug, info};
 use objc2::DeclaredClass;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
@@ -54,6 +54,7 @@ define_class!(
     // - The superclass NSObject does not have any subclassing requirements.
     // - `Delegate` does not implement `Drop`.
     #[unsafe(super = NSObject)]
+    #[name = "ADMAppDelegate"]
     #[thread_kind = MainThreadOnly]
     #[ivars = AppDelegateIvars]
     pub struct Delegate;
@@ -78,7 +79,7 @@ define_class!(
                 let _notif = unsafe { notification.as_ref() };
                 debug!("SYSTEM EVENT - NSWorkspaceScreensDidWakeNotification: Display did wake: {:?}", _notif);
                 println!("Display did wake!");
-                simple_refresh(&state_wake);
+                simple_refresh(&state_display_wake);
             });
 
             let state_sys_wake = ivars.state.clone();
@@ -140,7 +141,7 @@ define_class!(
                     Some(NSWorkspaceScreensDidWakeNotification),
                     None,
                     Some(&main_queue),
-                    &wake_observer_block,
+                    &display_wake_observer_block,
                 )
             };
 
@@ -190,7 +191,7 @@ define_class!(
             };
 
             let _ = self.ivars().nc_observers.set([tz_observer, sys_time_observer, day_changed_observer]);
-            let _ = self.ivars().nc_shared_observers.set([wake_observer, user_active_observer, theme_observer]);
+            let _ = self.ivars().nc_shared_observers.set([display_wake_observer, sys_wake_observer, user_active_observer, theme_observer]);
         }
     }
 
@@ -247,7 +248,7 @@ define_class!(
                     false,
                 )
             };
-            // SAFETY: Disable auto-release when closing windows.
+            window.setDelegate(Some(ProtocolObject::from_ref(self)));            // SAFETY: Disable auto-release when closing windows.
             // This is required when creating `NSWindow` outside a window
             // controller.
             unsafe { window.setReleasedWhenClosed(false) };
@@ -258,7 +259,6 @@ define_class!(
             window.setContentMinSize(NSSize::new(WINDOW_WIDTH, WINDOW_HEIGHT));
 
             let view = window.contentView().expect("window must have content view");
-            let state_borrow = ivars.state.borrow();
 
             // Schedule Type
             let schedule_label = NSTextField::labelWithString(ns_string!("Schedule Type:"), mtm);
@@ -274,21 +274,23 @@ define_class!(
             popup.addItemWithTitle(ns_string!("Sunset to Sunrise"));
             popup.addItemWithTitle(ns_string!("Sync with Night Shift"));
             popup.addItemWithTitle(ns_string!("Custom Schedule"));
-            if state_borrow.system_auto_dark_mode {
+            let system_auto_dark_mode = ivars.state.borrow().system_auto_dark_mode;
+            if system_auto_dark_mode {
                 popup.addItemWithTitle(ns_string!("Disabled (System Overrides)"));
             }
             else {
                 popup.addItemWithTitle(ns_string!("Disabled"));
             }
 
-            let current_idx = match state_borrow.schedule_type {
+            let schedule_type = ivars.state.borrow().schedule_type;
+            let current_idx = match schedule_type {
                 ScheduleType::SunsetSunrise => 0,
                 ScheduleType::NightShiftSync => 1,
                 ScheduleType::CustomSchedule => 2,
                 ScheduleType::Disabled => 3,
             };
             unsafe {
-                if state_borrow.system_auto_dark_mode {
+                if system_auto_dark_mode {
                     popup.setEnabled(false);
                 }
                 popup.selectItemAtIndex(current_idx);
@@ -320,8 +322,7 @@ define_class!(
                     NSRect::new(NSPoint::new(INPUT_X, START_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
                 )
             ;
-            // 12 = NSHourMinuteDatePickerElementFlag (4 for Hour + 8 for Minute)
-            start_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
+            start_picker.setDatePickerElements(NSDatePickerElementFlags::HourMinute);
             view.addSubview(&start_picker);
 
             // Custom Schedule End Time
@@ -334,12 +335,13 @@ define_class!(
                     NSRect::new(NSPoint::new(INPUT_X, END_ROW_Y), NSSize::new(INPUT_WIDTH, 25.0)),
                 )
             ;
-            end_picker.setDatePickerElements(NSDatePickerElementFlags::from_bits_truncate(12));
+            end_picker.setDatePickerElements(NSDatePickerElementFlags::HourMinute);
             view.addSubview(&end_picker);
 
             // Initialize DatePickers with current custom schedule or defaults
             let cal = NSCalendar::currentCalendar();
-            if let Some(custom) = state_borrow.custom_schedule {
+            let custom_schedule = ivars.state.borrow().custom_schedule;
+            if let Some(custom) = custom_schedule {
                 let comps = NSDateComponents::new();
                 comps.setHour(custom.start_hour as NSInteger);
                 comps.setMinute(custom.start_minute as NSInteger);
@@ -369,7 +371,7 @@ define_class!(
                 }
             }
 
-            let is_custom = state_borrow.schedule_type == ScheduleType::CustomSchedule;
+            let is_custom = schedule_type == ScheduleType::CustomSchedule;
             start_picker.setEnabled(is_custom);
             end_picker.setEnabled(is_custom);
 
@@ -399,10 +401,9 @@ define_class!(
             view.addSubview(&cancel_btn);
 
             // Store in state
-            let _ = ivars.state.borrow().popup.set(popup.clone());
-            let _ = ivars.state.borrow().start_picker.set(start_picker.clone());
-            let _ = ivars.state.borrow().end_picker.set(end_picker.clone());
-
+            ivars.state.borrow_mut().popup = Some(popup.clone());
+            ivars.state.borrow_mut().start_picker = Some(start_picker.clone());
+            ivars.state.borrow_mut().end_picker = Some(end_picker.clone());
 
             // Show the window.
             window.makeKeyAndOrderFront(None);
@@ -425,14 +426,21 @@ define_class!(
         #[unsafe(method(scheduleTypeChanged:))]
         fn schedule_type_changed(&self, _sender: Option<&NSObject>) {
             let ivars = self.ivars();
-            let state_borrow = ivars.state.borrow();
-            if let Some(popup) = state_borrow.popup.get().cloned() {
+            let (popup, start_picker, end_picker) = {
+                let state_borrow = ivars.state.borrow();
+                (
+                    state_borrow.popup.clone(),
+                    state_borrow.start_picker.clone(),
+                    state_borrow.end_picker.clone(),
+                )
+            };
+            if let Some(popup) = popup {
                 let idx = popup.indexOfSelectedItem();
                 let is_custom = idx == 2;
-                if let Some(start) = state_borrow.start_picker.get().cloned() {
+                if let Some(start) = start_picker {
                     start.setEnabled(is_custom);
                 }
-                if let Some(end) = state_borrow.end_picker.get().cloned() {
+                if let Some(end) = end_picker {
                     end.setEnabled(is_custom);
                 }
             }
@@ -442,24 +450,33 @@ define_class!(
         fn save_config_clicked(&self, _sender: Option<&NSObject>) {
             info!("Save button clicked. Saving configuration...");
             let ivars = self.ivars();
-            let mut state = ivars.state.borrow_mut();
 
-            if let Some(popup) = ivars.state.borrow().popup.get().cloned() {
-                let last_used_schedule_type = ivars.state.borrow().schedule_type;
-                ivars.state.borrow_mut().last_used_schedule_type = last_used_schedule_type;
-
+            let (popup, mut schedule_type, start_picker, end_picker) = {
+                let state = ivars.state.borrow();
+                (
+                    state.popup.clone(),
+                    state.schedule_type,
+                    state.start_picker.clone(),
+                    state.end_picker.clone(),
+                )
+            };
+            if let Some(popup) = popup {
+                ivars.state.borrow_mut().last_used_schedule_type = schedule_type;
                 let idx = popup.indexOfSelectedItem();
-                ivars.state.borrow_mut().schedule_type = match idx {
+                schedule_type = match idx {
                     0 => ScheduleType::SunsetSunrise,
                     1 => ScheduleType::NightShiftSync,
                     2 => ScheduleType::CustomSchedule,
                     3 => ScheduleType::Disabled,
                     _ => ScheduleType::SunsetSunrise,
                 };
+                ivars.state.borrow_mut().schedule_type = schedule_type;
             }
 
-            if state.schedule_type == ScheduleType::CustomSchedule {
-                if let (Some(start), Some(end)) = (state.start_picker.get().cloned(), state.end_picker.get().cloned()) {
+            {
+
+            if schedule_type == ScheduleType::CustomSchedule {
+                if let (Some(start), Some(end)) = (start_picker, end_picker) {
                     let mtm = self.mtm();
                     info!("Saving custom schedule: start={:?}, end={:?}", start.dateValue(), end.dateValue());
                     println!("Start time: {:?}", start.dateValue());
@@ -486,7 +503,7 @@ define_class!(
                     info!("New custom schedule (local): start={:?}, end={:?}", start_dt, end_dt);
                     println!("End time (Local): {:?}", end_dt);
 
-                    state.custom_schedule = Some(crate::config::CustomSchedule {
+                    ivars.state.borrow_mut().custom_schedule = Some(crate::config::CustomSchedule {
                         start_hour: start_dt.hour() as u8,
                         start_minute: start_dt.minute() as u8,
                         end_hour: end_dt.hour() as u8,
@@ -494,29 +511,23 @@ define_class!(
                     });
                 }
             }
-
-            crate::config::save_config(&state);
-            crate::menu_builder::update_menu(&state);
-
-            if let Some(win) = ivars.window.borrow().as_ref() {
-                win.close();
             }
+
+            {
+                let state = ivars.state.borrow().clone();
+                crate::config::save_config(&state);
+            crate::menu_builder::update_menu(&state);
+        }
+
+            let win = ivars.window.borrow().clone();
+            if let Some(win) = win { win.close(); }
         }
 
         #[unsafe(method(cancelConfigClicked:))]
         fn cancel_config_clicked(&self, _sender: Option<&NSObject>) {
             let ivars = self.ivars();
-            if let Some(win) = ivars.window.borrow().as_ref() {
-                win.close();
-            }
-        }
-
-        #[unsafe(method(displayDidWake:))]
-        fn display_did_wake(&self, _notification: &NSNotification) {
-            println!("Display woke up! Re-evaluating schedule...");
-            let state = self.ivars().state.clone();
-            simple_refresh(&state);
-        }
+            let win = ivars.window.borrow().clone();
+            if let Some(win) = win { win.close(); }        }
     }
 
     // SAFETY: `NSWindowDelegate` has no safety requirements.
@@ -532,6 +543,10 @@ define_class!(
             // Clear the stored window and controls so they are recreated next time
             let ivars = self.ivars();
             *ivars.window.borrow_mut() = None;
+            let mut state = ivars.state.borrow_mut();
+            state.popup = None;
+            state.start_picker = None;
+            state.end_picker = None;
         }
     }
 );
@@ -553,7 +568,7 @@ impl Delegate {
 }
 
 pub fn update_config_window_state(state: &AppState) {
-    if let Some(popup) = state.popup.get().cloned() {
+    if let Some(popup) = state.popup.clone() {
         let current_idx = match state.schedule_type {
             ScheduleType::SunsetSunrise => 0,
             ScheduleType::NightShiftSync => 1,
@@ -568,10 +583,7 @@ pub fn update_config_window_state(state: &AppState) {
         popup.selectItemAtIndex(current_idx);
     }
 
-    if let (Some(start), Some(end)) = (
-        state.start_picker.get().cloned(),
-        state.end_picker.get().cloned(),
-    ) {
+    if let (Some(start), Some(end)) = (state.start_picker.clone(), state.end_picker.clone()) {
         let is_custom = state.schedule_type == ScheduleType::CustomSchedule;
         start.setEnabled(is_custom);
         end.setEnabled(is_custom);

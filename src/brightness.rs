@@ -123,7 +123,6 @@ pub fn get_brightness_schedule(
     result
 }
 
-/// None = "this snapshot cannot decide for `now`" -> refetch / fall back.
 // pub fn is_daytime_at(s: &BrightnessSchedule, now: DateTime<Utc>) -> Option<bool> {
 //     let mut events: Vec<(DateTime<Utc>, bool)> = [
 //         // bool: true = sunrise

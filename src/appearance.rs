@@ -1,26 +1,8 @@
-use crate::state::{ScheduleType, SharedState};
+use crate::config::save_config;
+use crate::state::SharedState;
 use log::{info, warn};
 use objc2::runtime::Bool;
-use objc2_app_kit::{NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication};
-use objc2_foundation::{MainThreadMarker, NSArray};
-
-pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
-    // Get the shared NSApplication and its effective appearance
-    let app = NSApplication::sharedApplication(mtm);
-    let appearance = app.effectiveAppearance();
-
-    // Check if the appearance best matches Dark Aqua or Light Aqua
-    unsafe {
-        let names = NSArray::from_slice(&[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]);
-
-        if let Some(best_match) = appearance.bestMatchFromAppearancesWithNames(&names) {
-            info!("Best match appearance: {:?}", best_match);
-            return &*best_match == NSAppearanceNameDarkAqua;
-        }
-    }
-
-    false
-}
+use objc2_foundation::MainThreadMarker;
 
 #[link(name = "SkyLight", kind = "framework")]
 unsafe extern "C" {
@@ -74,6 +56,7 @@ pub fn toggle_dark_light_mode(state: &SharedState) -> bool {
         // set schedule type to last used
         let last_used_schedule_type = state.borrow().last_used_schedule_type;
         state.borrow_mut().schedule_type = last_used_schedule_type;
+        save_config(&state.borrow().clone());
     }
 
     if current_dark_mode {

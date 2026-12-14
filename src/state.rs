@@ -2,7 +2,7 @@ use crate::appearance::{check_auto_dark_mode_sys, check_dark_mode_sys};
 use crate::brightness::{
     BrightnessSchedule, BrightnessSystemClient, get_brightness_schedule, is_daytime,
 };
-use crate::config::CustomSchedule;
+use crate::config::{CustomSchedule, save_config};
 use crate::night_shift::{CBBlueLightClient, NightShiftInfo, get_night_shift_info};
 use crate::scheduler::{PollTarget, TimerTarget};
 use log::info;
@@ -40,9 +40,9 @@ pub struct AppState {
     pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_submenu: OnceCell<Retained<NSMenu>>,
-    pub popup: OnceCell<Retained<NSPopUpButton>>,
-    pub start_picker: OnceCell<Retained<NSDatePicker>>,
-    pub end_picker: OnceCell<Retained<NSDatePicker>>,
+    pub popup: Option<Retained<NSPopUpButton>>,
+    pub start_picker: Option<Retained<NSDatePicker>>,
+    pub end_picker: Option<Retained<NSDatePicker>>,
     pub schedule_type: ScheduleType,
     pub last_used_schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
@@ -101,9 +101,9 @@ impl Default for AppState {
             system_auto_dark_mode,
             status_item: OnceCell::new(),
             schedule_submenu: OnceCell::new(),
-            popup: OnceCell::new(),
-            start_picker: OnceCell::new(),
-            end_picker: OnceCell::new(),
+            popup: None,
+            start_picker: None,
+            end_picker: None,
             schedule_type: if system_auto_dark_mode {
                 ScheduleType::Disabled
             } else {
@@ -132,7 +132,6 @@ impl AppState {
 }
 
 pub fn update_state_from_system_values(state: &SharedState) {
-    // let mut state_mut = state.borrow_mut();
     let state = &mut *state.borrow_mut();
     let was_auto = state.system_auto_dark_mode;
     let is_auto = check_auto_dark_mode_sys();
@@ -142,6 +141,7 @@ pub fn update_state_from_system_values(state: &SharedState) {
         info!("System Auto Dark Mode was enabled. Disabling app schedule.");
         state.last_used_schedule_type = state.schedule_type;
         state.schedule_type = ScheduleType::Disabled;
+        save_config(state);
     } else if !is_auto && was_auto {
         info!("System Auto Dark Mode was disabled. Restoring last used schedule type.");
         state.schedule_type = state.last_used_schedule_type;

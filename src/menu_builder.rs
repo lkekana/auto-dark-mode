@@ -386,7 +386,7 @@ pub fn update_menu(state: &AppState) {
             if let Some(main_menu) = status_item.menu(mtm) {
                 for item in main_menu.itemArray() {
                     if item.tag() == NEXT_EVENT_ITEM_TAG {
-                        let new_title = get_next_event_text(&state);
+                        let new_title = get_next_event_text(state);
                         item.setTitle(&NSString::from_str(&new_title));
                     }
 
@@ -414,6 +414,20 @@ pub fn update_menu(state: &AppState) {
                 NSControlStateValueOff
             };
             item.setState(new_state);
+            if (system_auto_dark_mode && tag != ScheduleType::Disabled as i32) {
+                item.setEnabled(false);
+            } else {
+                item.setEnabled(true);
+            }
+            if tag == ScheduleType::NightShiftSync as i32 {
+                if let Some(info) = &state.night_shift_info {
+                    if info.schedule_is_off || system_auto_dark_mode {
+                        item.setEnabled(false);
+                    }
+                } else {
+                    item.setEnabled(false);
+                }
+            }
         }
     }
 }

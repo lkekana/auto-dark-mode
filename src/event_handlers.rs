@@ -2,10 +2,11 @@ use crate::app_delegate::update_config_window_state;
 use crate::appearance::toggle_dark_light_mode;
 use crate::menu_builder::update_menu;
 use crate::night_shift::NightShiftSchedule;
-use crate::scheduler::in_window;
+use crate::scheduler::{in_window, poll_interval_still_correct, setup_poll_timer};
 use crate::state::{AppState, ScheduleType, SharedState, update_state_from_system_values};
 use chrono::{Local, Timelike};
 use objc2::MainThreadMarker;
+use std::time::Instant;
 
 pub fn theme_update_needed(state: &AppState) -> bool {
     let is_dark_mode = state.is_dark_mode;
@@ -68,9 +69,26 @@ pub fn simple_refresh(state: &SharedState) {
     let start = Instant::now();
     // update state
     update_state_from_system_values(state);
-    let latest_state = state.borrow().clone();
 
-    // invalidate old timers if needed
+    // change theme if necessary (will also update state)
+    if theme_update_needed(&state.borrow()) {
+        toggle_dark_light_mode(state);
+    }
+
+    // ensure poll timer is still correct
+    {
+        let current_state = state.borrow().clone();
+        if let Some(ref poll_timer) = current_state.poll_timer {
+            if !poll_interval_still_correct(&current_state) {
+                poll_timer.invalidate();
+                state.borrow_mut().poll_timer = None;
+                let mtm = MainThreadMarker::new().unwrap();
+                setup_poll_timer(state, mtm);
+            }
+        }
+    }
+
+    let latest_state = state.borrow().clone();
 
     // schedule next exact timer
     if let Some(mtm) = MainThreadMarker::new() {
@@ -81,12 +99,6 @@ pub fn simple_refresh(state: &SharedState) {
     update_config_window_state(&latest_state);
     update_menu(&latest_state);
 
-    // change theme if necessary
-    if theme_update_needed(&latest_state) {
-        println!("Theme update needed, toggling dark/light mode...");
-        toggle_dark_light_mode(state);
-    }
-
     let runtime = start.elapsed();
-    println!("Poll refresh completed in {:?}", runtime);
+    log::debug!("Poll refresh completed in {:?}", runtime);
 }

@@ -15,6 +15,7 @@ const DISABLED_POLL_INTERVAL: f64 = 300.0; // 5 minutes
 
 define_class!(
     #[unsafe(super(NSObject))]
+    #[name = "ADMScheduleTimerTarget"]
     #[thread_kind = MainThreadOnly]
     #[ivars = SharedState]
     pub struct TimerTarget;
@@ -39,6 +40,7 @@ impl TimerTarget {
 
 define_class!(
     #[unsafe(super(NSObject))]
+    #[name = "ADMPollTarget"]
     #[thread_kind = MainThreadOnly]
     #[ivars = SharedState]
     pub struct PollTarget;
@@ -187,7 +189,7 @@ pub fn schedule_next_event(state: &SharedState, mtm: MainThreadMarker) {
         let timer = unsafe {
             NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
                 interval,
-                &target,
+                target,
                 sel!(timerFired:),
                 None,
                 false,
@@ -216,15 +218,35 @@ pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
     let timer = unsafe {
         NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
             interval,
-            &target,
+            target,
             sel!(pollFired:),
             None,
             true,
         )
     };
-    timer.setTolerance(6.0); // use a tolerance of 10% of the interval (6 seconds) to improve power efficiency
+    timer.setTolerance(0.1 * interval); // use a tolerance of 10% of the interval (6 seconds) to improve power efficiency
     state_mut.poll_timer = Some(timer);
-    info!("Started 60s Night Shift poll timer");
+    if state_mut.schedule_type == ScheduleType::Disabled {
+        info!("Started 5m Disabled poll timer");
+    } else {
+        info!("Started 60s poll timer");
+    }
+}
+
+pub fn poll_interval_still_correct(state: &AppState) -> bool {
+    let expected_interval = if state.schedule_type == ScheduleType::Disabled {
+        DISABLED_POLL_INTERVAL
+    } else {
+        DEFAULT_POLL_INTERVAL
+    };
+
+    if let Some(timer) = &state.poll_timer {
+        let current_interval = timer.timeInterval();
+        (current_interval - expected_interval).abs() < f64::EPSILON
+    } else {
+        false
+    }
+}
 
 pub fn in_window(search_time: chrono::DateTime<Local>, from: (u8, u8), to: (u8, u8)) -> bool {
     let start_time = NaiveTime::from_hms_opt(from.0 as u32, from.1 as u32, 0).unwrap();

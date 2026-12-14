@@ -1,12 +1,13 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use crate::appearance::toggle_dark_light_mode;
+use crate::event_handlers::simple_refresh;
 use crate::state::{ScheduleType, SharedState};
 use objc2::DefinedClass;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, ProtocolObject};
+use objc2::runtime::NSObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSMenuItem};
 use objc2_foundation::{NSObjectProtocol, NSString};
 
 pub struct MenuHandlerIvars {
@@ -16,6 +17,7 @@ pub struct MenuHandlerIvars {
 // Define an Objective-C target class to handle menu item clicks
 define_class!(
     #[unsafe(super(NSObject))]
+    #[name = "ADMMenuHandler"]
     #[thread_kind = MainThreadOnly]
     #[ivars = MenuHandlerIvars]
     pub struct MenuHandler;
@@ -32,10 +34,6 @@ define_class!(
 
         #[unsafe(method(toggleScheduleMode:))]
         fn item_toggle_schedule_mode(&self, sender: &NSMenuItem) {
-            let mtm = MainThreadMarker::from(self);
-            // let app = NSApplication::sharedApplication(mtm);
-            // app.terminate(None);
-
             let state = self.ivars().state.clone();
             let current_schedule_type = state.borrow().schedule_type;
             state.borrow_mut().last_used_schedule_type = current_schedule_type;
@@ -51,46 +49,15 @@ define_class!(
                     return;
                 }
             };
-            println!("Toggling mode to {:?}", new_schedule_type);
 
             state.borrow_mut().schedule_type = new_schedule_type;
-            crate::config::save_config(&state.borrow_mut());
-
-            unsafe {
-                if let Some(parent_menu) = sender.menu() {
-                    for item in parent_menu.itemArray() {
-                        if item.isSeparatorItem() {
-                            continue;
-                        }
-
-                        if std::ptr::eq(&*item, sender) {
-                            item.setState(NSControlStateValueOn);
-                        } else {
-                            item.setState(NSControlStateValueOff);
-                        }
-                    }
-                }
-
-                let status_item = state.borrow().status_item.get().cloned();
-                if let Some(status_item) = status_item {
-                    if let Some(main_menu) = status_item.menu(mtm) {
-                        for item in main_menu.itemArray() {
-                            if item.tag() == crate::menu_builder::NEXT_EVENT_ITEM_TAG {
-                                let new_title = crate::menu_builder::get_next_event_text(&state.borrow());
-                                item.setTitle(&NSString::from_str(&new_title));
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
+            crate::config::save_config(&state.borrow().clone());
+            simple_refresh(&state);
         }
 
         #[unsafe(method(toggleDarkLight:))]
         fn item_toggle_dark_light_mode(&self, sender: &NSMenuItem) {
             let state = self.ivars().state.clone();
-            let current_is_dark_mode = state.borrow().is_dark_mode;
-
             let new_mode = toggle_dark_light_mode(&state);
             let new_mode_text = format!(
                 "Toggle {} Mode",
