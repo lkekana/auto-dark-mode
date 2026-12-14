@@ -1,11 +1,12 @@
-// src/menu_builder.rs
 use crate::app_delegate::Delegate;
+use crate::config::CustomSchedule;
 use crate::menu_handler::MenuHandler;
 use crate::night_shift::NightShiftSchedule;
-use crate::scheduler;
+use crate::scheduler::{next_custom_schedule_time, next_event_from_schedule};
 use crate::state::{AppState, ScheduleType, SharedState};
 use chrono::Local;
 use chrono::Timelike;
+use log::{debug, info};
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
@@ -16,34 +17,36 @@ pub const NEXT_EVENT_ITEM_TAG: isize = 9999;
 pub const TOGGLE_ITEM_TAG: isize = 9998;
 
 pub fn get_next_event_text(state: &AppState) -> String {
-    let schedule_type = state.schedule_type;
-    let latest_schedule = state.latest_brightness_schedule.as_ref();
-    let night_shift_info = state.night_shift_info.as_ref();
-    let is_daytime = state.is_daytime;
-
-    if let (Some(schedule), Some(night_shift_info)) = (latest_schedule, night_shift_info) {
-        match schedule_type {
-            ScheduleType::Disabled => {
-                if state.system_auto_dark_mode {
-                    "Schedule Disabled: System Appearance is Auto".to_string()
-                } else {
-                    "Schedule Disabled".to_string()
-                }
+    match state.schedule_type {
+        ScheduleType::Disabled => {
+            if state.system_auto_dark_mode {
+                "Schedule Disabled: System Appearance is Auto".to_string()
+            } else {
+                "Schedule Disabled".to_string()
             }
+        }
 
-            ScheduleType::NightShiftSync => {
-                if !night_shift_info.is_enabled
+        ScheduleType::NightShiftSync => {
+            if let (Some(night_shift_info), Some(schedule)) = (
+                state.night_shift_info,
+                state.latest_brightness_schedule.clone(),
+            ) {
+                if !night_shift_info.schedule_is_off
                     || night_shift_info.schedule == NightShiftSchedule::Off
                 {
                     "Schedule Disabled: Night Shift is Off".to_string()
                 } else {
                     match night_shift_info.schedule {
                         NightShiftSchedule::SunsetToSunrise => {
-                            let (next_time, event_name) = if is_daytime {
-                                let next = scheduler::next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                            let (next_time, event_name) = if state.is_daytime {
+                                let next =
+                                    next_event_from_schedule(schedule.sunset, schedule.next_sunset);
                                 (next, "Sunset")
                             } else {
-                                let next = scheduler::next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
+                                let next = next_event_from_schedule(
+                                    schedule.sunrise,
+                                    schedule.next_sunrise,
+                                );
                                 (next, "Sunrise")
                             };
 
@@ -66,58 +69,70 @@ pub fn get_next_event_text(state: &AppState) -> String {
                             format!("{} Mode at {} ({})", mode_text, time_str, event_name)
                         }
                         NightShiftSchedule::Custom { from, to } => {
-                            let active = night_shift_info.is_active;
+                            let custom = CustomSchedule {
+                                start_hour: from.0 as u8,
+                                start_minute: from.1 as u8,
+                                end_hour: to.0 as u8,
+                                end_minute: to.1 as u8,
+                            };
+                            let next_event = next_custom_schedule_time(&custom, Local::now());
+                            let time_str = next_event
+                                .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+                                .unwrap_or_else(|| "Unknown".to_string());
                             format!(
-                                "{} Mode at {:02}:{:02}",
-                                if active { "Light" } else { "Dark" },
-                                if active { to.0 } else { from.0 },
-                                if active { to.1 } else { from.1 }
+                                "{} Mode at {} (Custom Schedule)",
+                                if state.is_dark_mode { "Light" } else { "Dark" },
+                                time_str
                             )
                         }
                         _ => "Night Shift Sync: Unknown Schedule".to_string(),
                     }
                 }
+            } else {
+                "Night Shift Sync: System Schedule Unavailable".to_string()
             }
+        }
 
-            ScheduleType::CustomSchedule => {
-                if let Some(custom) = state.custom_schedule {
-                    let now = Local::now();
+        ScheduleType::CustomSchedule => {
+            if let Some(custom) = state.custom_schedule {
+                let now = Local::now();
 
-                    let now_mins = now.hour() * 60 + now.minute();
-                    let start_mins = custom.start_hour as u32 * 60 + custom.start_minute as u32;
-                    let end_mins = custom.end_hour as u32 * 60 + custom.end_minute as u32;
+                let now_mins = now.hour() * 60 + now.minute();
+                let start_mins = custom.start_hour as u32 * 60 + custom.start_minute as u32;
+                let end_mins = custom.end_hour as u32 * 60 + custom.end_minute as u32;
 
-                    let dark_mode_active = if start_mins <= end_mins {
-                        now_mins >= start_mins && now_mins < end_mins
-                    } else {
-                        now_mins >= start_mins || now_mins < end_mins
-                    };
-
-                    format!(
-                        "{} Mode at {:02}:{:02}",
-                        if dark_mode_active { "Light" } else { "Dark" },
-                        if dark_mode_active {
-                            custom.end_hour
-                        } else {
-                            custom.start_hour
-                        },
-                        if dark_mode_active {
-                            custom.end_minute
-                        } else {
-                            custom.start_minute
-                        }
-                    )
+                let dark_mode_active = if start_mins <= end_mins {
+                    now_mins >= start_mins && now_mins < end_mins
                 } else {
-                    "Disabled: Custom Schedule not set".to_string()
-                }
-            }
+                    now_mins >= start_mins || now_mins < end_mins
+                };
 
-            ScheduleType::SunsetSunrise => {
-                let (next_time, event_name) = if is_daytime {
-                    let next = scheduler::next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                format!(
+                    "{} Mode at {:02}:{:02}",
+                    if dark_mode_active { "Light" } else { "Dark" },
+                    if dark_mode_active {
+                        custom.end_hour
+                    } else {
+                        custom.start_hour
+                    },
+                    if dark_mode_active {
+                        custom.end_minute
+                    } else {
+                        custom.start_minute
+                    }
+                )
+            } else {
+                "Disabled: Custom Schedule not set".to_string()
+            }
+        }
+
+        ScheduleType::SunsetSunrise => {
+            if let Some(schedule) = state.latest_brightness_schedule.as_ref() {
+                let (next_time, event_name) = if state.is_daytime {
+                    let next = next_event_from_schedule(schedule.sunset, schedule.next_sunset);
                     (next, "Sunset")
                 } else {
-                    let next = scheduler::next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
+                    let next = next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
                     (next, "Sunrise")
                 };
 
@@ -138,10 +153,10 @@ pub fn get_next_event_text(state: &AppState) -> String {
                 };
 
                 format!("{} Mode at {} ({})", mode_text, time_str, event_name)
-            } // _ => "Unknown Schedule Type".to_string(),
-        }
-    } else {
-        "Loading schedule...".to_string()
+            } else {
+                "Sunset/Sunrise: System Schedule Unavailable".to_string()
+            }
+        } // _ => "Unknown Schedule Type".to_string(),
     }
 }
 
@@ -190,7 +205,7 @@ pub fn build_menu(
     menu.addItem(&mode_setter_item);
 
     let current_schedule_type = shared_state.borrow().schedule_type;
-    let night_shift_info = shared_state.borrow().night_shift_info.clone();
+    let night_shift_info = shared_state.borrow().night_shift_info;
     let system_auto_dark_mode = shared_state.borrow().system_auto_dark_mode;
 
     let sunset_sunrise_mode_toggle = unsafe {
@@ -223,11 +238,16 @@ pub fn build_menu(
         );
         let mut enabled = true;
         if let Some(info) = &night_shift_info {
-            if !info.is_enabled || info.schedule == NightShiftSchedule::Off || system_auto_dark_mode
-            {
+            if info.schedule_is_off || system_auto_dark_mode {
+                debug!("Night Shift schedule_is_off: {}", info.schedule_is_off);
+                // println!("Night Shift schedule_is_off: {}", info.schedule_is_off);
+                info!(
+                    "Night Shift Sync menu item is disabled due to Night Shift being off or system auto dark mode being enabled"
+                );
                 enabled = false;
             }
         } else {
+            info!("Night Shift info is unavailable, disabling Night Shift Sync menu item");
             enabled = false;
         }
 

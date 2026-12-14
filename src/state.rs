@@ -36,6 +36,7 @@ impl fmt::Display for ScheduleType {
 
 #[derive(Clone)]
 pub struct AppState {
+    pub supports_blue_light_reduction: OnceCell<bool>,
     pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_submenu: OnceCell<Retained<NSMenu>>,
@@ -78,6 +79,7 @@ impl fmt::Debug for AppState {
 
 impl Default for AppState {
     fn default() -> Self {
+        let supports_blue_light_reduction = OnceCell::new();
         let system_auto_dark_mode = check_auto_dark_mode_sys();
         let (schedule_type, custom_schedule, last_used_schedule_type) =
             crate::config::load_config();
@@ -92,8 +94,10 @@ impl Default for AppState {
                 .unwrap_or(false)
         };
         let blue_light_client = CBBlueLightClient::init(CBBlueLightClient::alloc());
-        let night_shift_info = get_night_shift_info(&blue_light_client);
+        let night_shift_info =
+            get_night_shift_info(&blue_light_client, &supports_blue_light_reduction);
         Self {
+            supports_blue_light_reduction,
             system_auto_dark_mode,
             status_item: OnceCell::new(),
             schedule_submenu: OnceCell::new(),
@@ -123,45 +127,7 @@ impl Default for AppState {
 
 impl AppState {
     pub fn new() -> SharedState {
-        let system_auto_dark_mode = check_auto_dark_mode_sys();
-        let (schedule_type, custom_schedule, last_used_schedule_type) =
-            crate::config::load_config();
-        let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
-        let schedule = get_brightness_schedule(&brightness_client);
-        let is_daytime = if let Some(result) = is_daytime(schedule.clone(), &brightness_client) {
-            result
-        } else {
-            schedule
-                .as_ref()
-                .and_then(|s| s.is_system_daytime)
-                .unwrap_or(false)
-        };
-        let blue_light_client = CBBlueLightClient::init(CBBlueLightClient::alloc());
-        let night_shift_info = get_night_shift_info(&blue_light_client);
-        Rc::new(RefCell::new(Self {
-            system_auto_dark_mode,
-            status_item: OnceCell::new(),
-            schedule_submenu: OnceCell::new(),
-            popup: OnceCell::new(),
-            start_picker: OnceCell::new(),
-            end_picker: OnceCell::new(),
-            schedule_type: if system_auto_dark_mode {
-                ScheduleType::Disabled
-            } else {
-                schedule_type
-            },
-            last_used_schedule_type,
-            custom_schedule,
-            brightness_client,
-            latest_brightness_schedule: schedule,
-            night_shift_info: night_shift_info,
-            is_dark_mode: check_dark_mode_sys(),
-            is_daytime,
-            schedule_timer: None,
-            schedule_timer_target: OnceCell::new(),
-            poll_timer: None,
-            poll_target: OnceCell::new(),
-        }))
+        Rc::new(RefCell::new(Self::default()))
     }
 }
 
@@ -184,16 +150,25 @@ pub fn update_state_from_system_values(state: &SharedState) {
     let schedule = get_brightness_schedule(&state.brightness_client);
     state.latest_brightness_schedule = schedule.clone();
 
-    let old_night_shift = state.night_shift_info.clone();
-    let new_night_shift = get_night_shift_info(&state.blue_light_client);
+    let old_night_shift = state.night_shift_info;
+    let new_night_shift = get_night_shift_info(
+        &state.blue_light_client,
+        &state.supports_blue_light_reduction,
+    );
 
-    state.night_shift_info = new_night_shift.clone();
+    state.night_shift_info = new_night_shift;
 
     if state.schedule_type == ScheduleType::NightShiftSync {
         if let (Some(old), Some(new)) = (&old_night_shift, &new_night_shift) {
-            if old.is_enabled && !new.is_enabled {
-                info!("Night Shift was disabled. Falling back to last used schedule type.");
-                state.schedule_type = state.last_used_schedule_type;
+            if !old.schedule_is_off && new.schedule_is_off {
+                info!(
+                    "Night Shift was disabled. Falling back to last used schedule type (or default)."
+                );
+                if state.last_used_schedule_type == ScheduleType::NightShiftSync {
+                    state.schedule_type = ScheduleType::SunsetSunrise;
+                } else {
+                    state.schedule_type = state.last_used_schedule_type;
+                }
             }
         }
     }

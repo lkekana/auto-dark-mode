@@ -1,10 +1,11 @@
 use crate::app_delegate::update_config_window_state;
 use crate::appearance::toggle_dark_light_mode;
 use crate::menu_builder::update_menu;
+use crate::night_shift::NightShiftSchedule;
+use crate::scheduler::in_window;
 use crate::state::{AppState, ScheduleType, SharedState, update_state_from_system_values};
 use chrono::{Local, Timelike};
 use objc2::MainThreadMarker;
-use std::time::Instant;
 
 pub fn theme_update_needed(state: &AppState) -> bool {
     let is_dark_mode = state.is_dark_mode;
@@ -13,12 +14,32 @@ pub fn theme_update_needed(state: &AppState) -> bool {
     match state.schedule_type {
         ScheduleType::Disabled => false,
         ScheduleType::SunsetSunrise => is_daytime && is_dark_mode || !is_daytime && !is_dark_mode,
+        // ScheduleType::NightShiftSync => {
+        //     if let Some(night_shift_info) = &state.night_shift_info {
+        //         night_shift_info.is_active != is_dark_mode
+        //     } else {
+        //         false
+        //     }
+        // }
+        // match NightShift schedule, instead of NightShift state
+        // ScheduleType::NightShiftSync => is_daytime && is_dark_mode || !is_daytime && !is_dark_mode,
         ScheduleType::NightShiftSync => {
-            if let Some(night_shift_info) = &state.night_shift_info {
-                night_shift_info.is_active != is_dark_mode
-            } else {
-                false
+            let Some(info) = state.night_shift_info else {
+                return false;
+            };
+            if info.schedule_is_off {
+                return false;
             }
+            let should_be_dark = match info.schedule {
+                NightShiftSchedule::SunsetToSunrise => !state.is_daytime,
+                NightShiftSchedule::Custom { from, to } => in_window(
+                    Local::now(),
+                    (from.0 as u8, from.1 as u8),
+                    (to.0 as u8, to.1 as u8),
+                ),
+                _ => return false,
+            };
+            should_be_dark != state.is_dark_mode
         }
         ScheduleType::CustomSchedule => {
             if let Some(custom_schedule) = &state.custom_schedule {

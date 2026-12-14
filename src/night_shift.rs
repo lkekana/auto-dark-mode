@@ -4,6 +4,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{Bool, NSObject};
 use objc2::{AnyThread, Encode, Encoding, RefEncode, extern_class, extern_methods};
 use objc2_foundation::NSObjectProtocol;
+use std::cell::OnceCell;
 
 #[link(name = "CoreBrightness", kind = "framework")]
 unsafe extern "C" {}
@@ -37,10 +38,10 @@ unsafe impl RefEncode for BlueLightStatus {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BlueLightStatus {
-    /// Whether Night Shift is enabled (either manually or via a schedule)
-    pub enabled: Bool,
-    /// Whether Night Shift is currently active (warming the screen right now)
+    /// On my laptop this is always true, regardless of whether Night Shift is enabled or not in System Preferences, or with different schedule types, or different times of day. Idk
     pub active: Bool,
+    /// Whether Night Shift is currently enabled. This is true when the screen is warming
+    pub enabled: Bool,
     /// Whether the sunrise/sunset location data is valid
     pub sun_schedule_permitted: Bool,
     /// Schedule mode: 0 = Off, 1 = Sunset to Sunrise, 2 = Custom
@@ -78,8 +79,8 @@ pub enum NightShiftSchedule {
 
 #[derive(Debug, Clone, Copy)]
 pub struct NightShiftInfo {
-    pub is_enabled: bool,
-    pub is_active: bool,
+    // pub is_warming: bool,
+    pub schedule_is_off: bool,
     pub schedule: NightShiftSchedule,
 }
 
@@ -104,19 +105,30 @@ extern_methods!(
     }
 );
 
-pub fn get_night_shift_info(client: &Retained<CBBlueLightClient>) -> Option<NightShiftInfo> {
-    if !CBBlueLightClient::supports_blue_light_reduction() {
+pub fn get_night_shift_info(
+    client: &Retained<CBBlueLightClient>,
+    supports_blue_light_reduction: &OnceCell<bool>,
+) -> Option<NightShiftInfo> {
+    let blue_light_reduction_supported = supports_blue_light_reduction
+        .get_or_init(|| CBBlueLightClient::supports_blue_light_reduction());
+    if !*blue_light_reduction_supported {
         log::warn!("Night Shift is not supported on this device.");
         return None;
     }
 
-    let client = CBBlueLightClient::init(CBBlueLightClient::alloc());
     let mut status = BlueLightStatus::default();
-
     let ok = unsafe { client.get_blue_light_status(&mut status) };
     if !ok {
+        log::error!("Failed to get Night Shift status.");
         return None;
     }
+    log::debug!("Night Shift status: {:?}", status);
+    // println!("Night Shift status: {:?}", status);
+    // println!(
+    //     "Night Shift Info. Enabled: {}, Active: {}",
+    //     status.enabled.as_bool(),
+    //     status.active.as_bool()
+    // );
 
     let schedule = match status.mode {
         0 => NightShiftSchedule::Off,
@@ -129,8 +141,8 @@ pub fn get_night_shift_info(client: &Retained<CBBlueLightClient>) -> Option<Nigh
     };
 
     Some(NightShiftInfo {
-        is_enabled: status.enabled.as_bool(),
-        is_active: status.active.as_bool(),
+        // is_warming: status.enabled.as_bool(),
+        schedule_is_off: matches!(schedule, NightShiftSchedule::Off),
         schedule,
     })
 }

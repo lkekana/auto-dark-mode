@@ -110,7 +110,7 @@ pub fn get_next_event_time(state: &AppState) -> Option<chrono::DateTime<Utc>> {
         ScheduleType::NightShiftSync => {
             let schedule = state.latest_brightness_schedule.as_ref()?;
             let info = state.night_shift_info.as_ref()?;
-            if !info.is_enabled {
+            if info.schedule_is_off {
                 return None;
             }
             match info.schedule {
@@ -225,4 +225,18 @@ pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
     timer.setTolerance(6.0); // use a tolerance of 10% of the interval (6 seconds) to improve power efficiency
     state_mut.poll_timer = Some(timer);
     info!("Started 60s Night Shift poll timer");
+
+pub fn in_window(search_time: chrono::DateTime<Local>, from: (u8, u8), to: (u8, u8)) -> bool {
+    let start_time = NaiveTime::from_hms_opt(from.0 as u32, from.1 as u32, 0).unwrap();
+    let end_time = NaiveTime::from_hms_opt(to.0 as u32, to.1 as u32, 0).unwrap();
+
+    let search_time_naive = search_time.time();
+
+    if start_time <= end_time {
+        // Normal case: the window does not cross midnight
+        search_time_naive >= start_time && search_time_naive < end_time
+    } else {
+        // Window crosses midnight
+        search_time_naive >= start_time || search_time_naive < end_time
+    }
 }
