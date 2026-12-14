@@ -3,6 +3,12 @@ use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::NSImage;
 use objc2_foundation::{NSData, NSDate, NSSize};
+use std::cell::OnceCell;
+
+thread_local! {
+    static SUN: OnceCell<Retained<NSImage>> = const {OnceCell::new()};
+    static MOON_STAR: OnceCell<Retained<NSImage>> = const {OnceCell::new()};
+}
 
 pub fn load_png_as_nsimage(png_bytes: &[u8]) -> Retained<NSImage> {
     let ns_data = NSData::with_bytes(png_bytes);
@@ -21,13 +27,24 @@ pub fn load_png_as_nsimage(png_bytes: &[u8]) -> Retained<NSImage> {
 }
 
 pub fn get_status_bar_icon(is_dark_mode: bool) -> Retained<NSImage> {
-    let icon_bytes: &[u8] = if is_dark_mode {
-        include_bytes!("../assets/moon-star.png")
-    } else {
-        include_bytes!("../assets/sun.png")
-    };
+    // let icon_bytes: &[u8] = if is_dark_mode {
+    //     include_bytes!("../assets/moon-star.png")
+    // } else {
+    //     include_bytes!("../assets/sun.png")
+    // };
 
-    load_png_as_nsimage(icon_bytes)
+    // load_png_as_nsimage(icon_bytes)
+    if is_dark_mode {
+        MOON_STAR.with(|cell| {
+            cell.get_or_init(|| load_png_as_nsimage(include_bytes!("../assets/moon-star.png")))
+                .clone()
+        })
+    } else {
+        SUN.with(|cell| {
+            cell.get_or_init(|| load_png_as_nsimage(include_bytes!("../assets/sun.png")))
+                .clone()
+        })
+    }
 }
 
 pub fn nsdate_to_utc(date: Option<Retained<NSDate>>) -> Option<DateTime<Utc>> {
