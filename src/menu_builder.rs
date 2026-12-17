@@ -6,15 +6,17 @@ use crate::scheduler::{next_custom_schedule_time, next_event_from_schedule};
 use crate::state::{AppState, ScheduleType, SharedState};
 use chrono::Local;
 use chrono::Timelike;
-use log::{debug, info};
+use log::{debug, info, warn};
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSMenu, NSMenuItem};
 use objc2_foundation::{NSString, ns_string};
+use std::fmt::format;
 
 pub const NEXT_EVENT_ITEM_TAG: isize = 9999;
-pub const TOGGLE_ITEM_TAG: isize = 9998;
+pub const THEME_TOGGLE_ITEM_ITAG: isize = 9998;
+pub const PAUSE_TOGGLE_ITEM_ITAG: isize = 9997;
 
 pub fn get_next_event_text(state: &AppState) -> String {
     match state.schedule_type {
@@ -160,7 +162,7 @@ pub fn get_next_event_text(state: &AppState) -> String {
     }
 }
 
-pub fn toggle_item_title(is_dark_mode: bool, system_auto_dark_mode: bool) -> String {
+pub fn theme_toggle_item_title(is_dark_mode: bool, system_auto_dark_mode: bool) -> String {
     format!(
         "Toggle {} Mode{}",
         if is_dark_mode { "Light" } else { "Dark" },
@@ -172,6 +174,126 @@ pub fn toggle_item_title(is_dark_mode: bool, system_auto_dark_mode: bool) -> Str
     )
 }
 
+pub fn pause_toggle_item_title(state: &AppState) -> String {
+    let (_, next_event_name) = match state.schedule_type {
+        ScheduleType::Disabled => (
+            "forever (disabled)".to_string(),
+            "forever (disabled)".to_string(),
+        ),
+        ScheduleType::SunsetSunrise => {
+            if let (Some(night_shift_info), Some(schedule)) = (
+                state.night_shift_info,
+                state.latest_brightness_schedule.clone(),
+            ) {
+                let (next_time, event_name) = if state.is_daytime {
+                    let next = next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                    (next, "Sunset")
+                } else {
+                    let next = next_event_from_schedule(schedule.sunrise, schedule.next_sunrise);
+                    (next, "Sunrise")
+                };
+
+                let time_str = next_time
+                    .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+                    .unwrap_or_else(|| "Unknown".to_string());
+
+                (
+                    format!("Until Next {} at {}", event_name, time_str),
+                    event_name.to_string(),
+                )
+            } else {
+                (
+                    "Until Next Sunset/Sunrise (Schedule Unavailable)".to_string(),
+                    "Next Solar Event".to_string(),
+                )
+            }
+        }
+        ScheduleType::NightShiftSync => {
+            if let (Some(night_shift_info), Some(schedule)) = (
+                state.night_shift_info,
+                state.latest_brightness_schedule.clone(),
+            ) {
+                if night_shift_info.schedule_is_off {
+                    (
+                        "Until Night Shift is Enabled".to_string(),
+                        "Night Shift is Enabled".to_string(),
+                    )
+                } else {
+                    match night_shift_info.schedule {
+                        NightShiftSchedule::SunsetToSunrise => {
+                            let (next_time, event_name) = if state.is_daytime {
+                                let next =
+                                    next_event_from_schedule(schedule.sunset, schedule.next_sunset);
+                                (next, "Sunset")
+                            } else {
+                                let next = next_event_from_schedule(
+                                    schedule.sunrise,
+                                    schedule.next_sunrise,
+                                );
+                                (next, "Sunrise")
+                            };
+
+                            let time_str = next_time
+                                .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+                                .unwrap_or_else(|| "Unknown".to_string());
+
+                            (
+                                format!("Until Next {} at {}", event_name, time_str),
+                                event_name.to_string(),
+                            )
+                        }
+                        NightShiftSchedule::Custom { from, to } => {
+                            let custom = CustomSchedule {
+                                start_hour: from.0 as u8,
+                                start_minute: from.1 as u8,
+                                end_hour: to.0 as u8,
+                                end_minute: to.1 as u8,
+                            };
+                            let next_event = next_custom_schedule_time(&custom, Local::now());
+                            let time_str = next_event
+                                .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+                                .unwrap_or_else(|| "Unknown".to_string());
+                            (format!("Until {}", time_str), time_str.into())
+                        }
+                        _ => (
+                            "Until Next Night Shift Event (Unknown Schedule)".to_string(),
+                            "Next Night Shift Event".to_string(),
+                        ),
+                    }
+                }
+            } else {
+                (
+                    "Until Next Night Shift Event (Info Unavailable)".to_string(),
+                    "Next Night Shift Event".to_string(),
+                )
+            }
+        }
+        // ScheduleType::CustomSchedule => "Next Custom Schedule Event".to_string(),
+        ScheduleType::CustomSchedule => {
+            if let Some(custom) = &state.custom_schedule {
+                let next_event = next_custom_schedule_time(custom, Local::now());
+                let time_str = next_event
+                    .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
+                    .unwrap_or_else(|| "Unknown".to_string());
+                (format!("Until {}", time_str), time_str.into())
+            } else {
+                (
+                    "Until Next Custom Schedule Event (Schedule Unavailable)".to_string(),
+                    "--:--".to_string(),
+                )
+            }
+        }
+        _ => (
+            "Until Next Event (Unknown Schedule Type)".to_string(),
+            "--:--".to_string(),
+        ),
+    };
+    match state.schedule_paused_until {
+        Some(until) => format!("Paused until {}", next_event_name),
+        None => format!("Pause until {}", next_event_name),
+    }
+}
+
 pub fn build_menu(
     mtm: MainThreadMarker,
     shared_state: &SharedState,
@@ -181,13 +303,15 @@ pub fn build_menu(
     menu.setAutoenablesItems(false);
     let menu_handler = MenuHandler::new(mtm, shared_state.clone());
 
-    // Next Event Item
+    // Next Event Item (disabled, shows next event time)
     let next_event_item = NSMenuItem::new(mtm);
     next_event_item.setEnabled(false);
     next_event_item.setTag(NEXT_EVENT_ITEM_TAG);
     let next_event_text = get_next_event_text(&shared_state.borrow());
     next_event_item.setTitle(&NSString::from_str(&next_event_text));
     menu.addItem(&next_event_item);
+
+    // Separator
     menu.addItem(&NSMenuItem::separatorItem(mtm));
 
     // Schedule Mode Submenu
@@ -199,6 +323,7 @@ pub fn build_menu(
         .set(submenu.clone())
         .unwrap_or_else(|_| panic!("Failed to set schedule_submenu"));
 
+    // Submenu item title item
     let mode_setter_item = NSMenuItem::new(mtm);
     mode_setter_item.setTitle(ns_string!("Schedule Mode"));
     mode_setter_item.setSubmenu(Some(&submenu));
@@ -215,16 +340,7 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
-        if system_auto_dark_mode {
-            item.setEnabled(false);
-        }
-        item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::SunsetSunrise as isize);
-        item.setState(if current_schedule_type == ScheduleType::SunsetSunrise {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
         item
     };
     submenu.addItem(&sunset_sunrise_mode_toggle);
@@ -236,29 +352,23 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
-        let mut enabled = true;
+        let mut night_shift_schedule_enabled = true;
         if let Some(info) = &night_shift_info {
-            if info.schedule_is_off || system_auto_dark_mode {
+            if info.schedule_is_off {
                 debug!("Night Shift schedule_is_off: {}", info.schedule_is_off);
                 // println!("Night Shift schedule_is_off: {}", info.schedule_is_off);
                 info!(
                     "Night Shift Sync menu item is disabled due to Night Shift being off or system auto dark mode being enabled"
                 );
-                enabled = false;
+                night_shift_schedule_enabled = false;
             }
         } else {
             info!("Night Shift info is unavailable, disabling Night Shift Sync menu item");
-            enabled = false;
+            night_shift_schedule_enabled = false;
         }
 
-        item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::NightShiftSync as isize);
-        item.setState(if current_schedule_type == ScheduleType::NightShiftSync {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
-        if !enabled {
+        if !night_shift_schedule_enabled {
             item.setEnabled(false);
         }
         item
@@ -272,16 +382,7 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
-        if system_auto_dark_mode {
-            item.setEnabled(false);
-        }
-        item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::CustomSchedule as isize);
-        item.setState(if current_schedule_type == ScheduleType::CustomSchedule {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
         item
     };
     submenu.addItem(&custom_mode_toggle);
@@ -293,19 +394,25 @@ pub fn build_menu(
             Some(sel!(toggleScheduleMode:)),
             ns_string!(""),
         );
-        if system_auto_dark_mode {
-            item.setEnabled(false);
-        }
-        item.setTarget(Some(&menu_handler));
         item.setTag(ScheduleType::Disabled as isize);
-        item.setState(if current_schedule_type == ScheduleType::Disabled {
-            NSControlStateValueOn
-        } else {
-            NSControlStateValueOff
-        });
         item
     };
     submenu.addItem(&disabled_mode_toggle);
+
+    for item in submenu.itemArray() {
+        unsafe { item.setTarget(Some(&menu_handler)) };
+        if system_auto_dark_mode {
+            item.setEnabled(false);
+        }
+        let tag = item.tag() as isize;
+        if ScheduleType::try_from(tag).is_err() {
+            warn!("Invalid Schedule Type submenu item with tag: {}", tag);
+        }
+        item.setState(NSControlStateValueOff);
+    }
+    submenu
+        .itemWithTag(current_schedule_type as isize)
+        .map(|item| item.setState(NSControlStateValueOn));
 
     // let theme_item = unsafe { NSMenuItem::new(mtm) };
     // theme_item.setEnabled(false);
@@ -321,21 +428,46 @@ pub fn build_menu(
     // Toggle Dark/Light Mode
     let is_dark_mode = shared_state.borrow().is_dark_mode;
     let system_auto_dark_mode = shared_state.borrow().system_auto_dark_mode;
-    let toggle_item_title =
-        NSString::from_str(&toggle_item_title(is_dark_mode, system_auto_dark_mode));
-    let toggle_item = unsafe {
+    let theme_toggle_item_title = NSString::from_str(&theme_toggle_item_title(
+        is_dark_mode,
+        system_auto_dark_mode,
+    ));
+    let theme_toggle_item = unsafe {
         let item = NSMenuItem::initWithTitle_action_keyEquivalent(
             NSMenuItem::alloc(mtm),
-            &toggle_item_title,
+            &theme_toggle_item_title,
             Some(sel!(toggleDarkLight:)),
             ns_string!("t"),
         );
-        item.setTitle(&toggle_item_title);
+        item.setTitle(&theme_toggle_item_title);
         item.setTarget(Some(&menu_handler));
-        item.setTag(TOGGLE_ITEM_TAG);
+        item.setTag(THEME_TOGGLE_ITEM_ITAG);
         item
     };
-    menu.addItem(&toggle_item);
+    menu.addItem(&theme_toggle_item);
+
+    // Pause until next event
+    let schedule_paused_until = shared_state.borrow().schedule_paused_until;
+    let pause_toggle_item_title =
+        NSString::from_str(&pause_toggle_item_title(&shared_state.borrow()));
+    let pause_toggle_item = unsafe {
+        let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+            NSMenuItem::alloc(mtm),
+            &pause_toggle_item_title,
+            Some(sel!(togglePause:)),
+            ns_string!("P"),
+        );
+        item.setEnabled(!system_auto_dark_mode && current_schedule_type != ScheduleType::Disabled);
+        item.setState(match schedule_paused_until {
+            Some(_) => NSControlStateValueOn,
+            None => NSControlStateValueOff,
+        });
+        item.setTitle(&pause_toggle_item_title);
+        item.setTarget(Some(&menu_handler));
+        item.setTag(PAUSE_TOGGLE_ITEM_ITAG);
+        item
+    };
+    menu.addItem(&pause_toggle_item);
 
     // Configure
     let configure_item = unsafe {
@@ -346,9 +478,9 @@ pub fn build_menu(
             ns_string!(","),
         );
         item.setTarget(Some(&delegate));
-        if system_auto_dark_mode {
-            item.setEnabled(false);
-        }
+        // if system_auto_dark_mode {
+        //     item.setEnabled(false);
+        // }
         item
     };
     menu.addItem(&configure_item);
@@ -361,6 +493,7 @@ pub fn build_menu(
             Some(sel!(quitApp:)),
             ns_string!("q"),
         );
+        item.setEnabled(true);
         item.setTarget(Some(&menu_handler));
         item
     };
@@ -390,9 +523,22 @@ pub fn update_menu(state: &AppState) {
                         item.setTitle(&NSString::from_str(&new_title));
                     }
 
-                    if item.tag() == TOGGLE_ITEM_TAG {
-                        let new_title = toggle_item_title(is_dark_mode, system_auto_dark_mode);
+                    if item.tag() == THEME_TOGGLE_ITEM_ITAG {
+                        let new_title =
+                            theme_toggle_item_title(is_dark_mode, system_auto_dark_mode);
                         item.setTitle(&NSString::from_str(&new_title));
+                    }
+
+                    if item.tag() == PAUSE_TOGGLE_ITEM_ITAG {
+                        let new_title = pause_toggle_item_title(state);
+                        item.setTitle(&NSString::from_str(&new_title));
+                        item.setEnabled(
+                            !system_auto_dark_mode && state.schedule_type != ScheduleType::Disabled,
+                        );
+                        item.setState(match state.schedule_paused_until {
+                            Some(_) => NSControlStateValueOn,
+                            None => NSControlStateValueOff,
+                        });
                     }
                 }
             }

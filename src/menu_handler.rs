@@ -66,6 +66,41 @@ define_class!(
             let new_mode_title = NSString::from_str(&new_mode_text);
             sender.setTitle(&new_mode_title);
         }
+
+        #[unsafe(method(togglePause:))]
+        fn item_toggle_pause(&self, sender: &NSMenuItem) {
+            let state = self.ivars().state.clone();
+            let previously_disable_until = state.borrow().schedule_paused_until;
+            let new_schedule_paused_until = match previously_disable_until {
+                Some(dt) => {
+                    log::info!(
+                        "Re-enabling schedule (was paused until {})",
+                        dt,
+                    );
+                    None
+                }
+                None => {
+                    let next_event_time = crate::scheduler::get_next_event_time(&state.borrow());
+                    match next_event_time {
+                        Some(dt) => {
+                            toggle_dark_light_mode(&state);
+                            log::info!(
+                                "Pausing schedule until next event at {}",
+                                dt
+                            );
+                            Some(dt)
+                        }
+                        None => {
+                            log::info!("No upcoming events found, dunno when to re-enable. Not doing anything.");
+                            None
+                        }
+                    }
+                }
+            };
+            state.borrow_mut().schedule_paused_until = new_schedule_paused_until;
+            crate::config::save_config(&state.borrow().clone());
+            simple_refresh(&state);
+        }
     }
 );
 

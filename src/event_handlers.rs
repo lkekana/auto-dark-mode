@@ -5,6 +5,7 @@ use crate::night_shift::NightShiftSchedule;
 use crate::scheduler::{in_window, poll_interval_still_correct, setup_poll_timer};
 use crate::state::{AppState, ScheduleType, SharedState, update_state_from_system_values};
 use chrono::{Local, Timelike};
+use log::debug;
 use objc2::MainThreadMarker;
 use std::time::Instant;
 
@@ -71,7 +72,25 @@ pub fn simple_refresh(state: &SharedState) {
     update_state_from_system_values(state);
 
     // change theme if necessary (will also update state)
-    if theme_update_needed(&state.borrow()) {
+    let should_update_theme: bool = {
+        let state = state.borrow();
+        if state.system_auto_dark_mode {
+            debug!("System auto dark mode is enabled, skipping theme update.");
+            false
+        } else if state.schedule_type == ScheduleType::Disabled {
+            debug!("Schedule is disabled, skipping theme update.");
+            false
+        } else if let Some(dt) = state.schedule_paused_until {
+            debug!(
+                "Schedule is manually paused until {}, skipping theme update.",
+                dt
+            );
+            false
+        } else {
+            theme_update_needed(&state)
+        }
+    };
+    if should_update_theme {
         toggle_dark_light_mode(state);
     }
 

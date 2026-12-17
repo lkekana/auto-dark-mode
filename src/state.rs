@@ -2,7 +2,7 @@ use crate::appearance::{check_auto_dark_mode_sys, check_dark_mode_sys};
 use crate::brightness::{
     BrightnessSchedule, BrightnessSystemClient, get_brightness_schedule, is_daytime,
 };
-use crate::config::{CustomSchedule, save_config};
+use crate::config::{Config, CustomSchedule, save_config};
 use crate::night_shift::{CBBlueLightClient, NightShiftInfo, get_night_shift_info};
 use crate::scheduler::{PollTarget, TimerTarget};
 use log::info;
@@ -14,12 +14,27 @@ use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
+#[repr(isize)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScheduleType {
     SunsetSunrise = 0, // default
     NightShiftSync = 1,
     CustomSchedule = 2,
     Disabled = 3,
+}
+
+impl TryFrom<isize> for ScheduleType {
+    type Error = ();
+
+    fn try_from(value: isize) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::SunsetSunrise),
+            1 => Ok(Self::NightShiftSync),
+            2 => Ok(Self::CustomSchedule),
+            3 => Ok(Self::Disabled),
+            _ => Err(()),
+        }
+    }
 }
 
 impl fmt::Display for ScheduleType {
@@ -46,6 +61,7 @@ pub struct AppState {
     pub schedule_type: ScheduleType,
     pub last_used_schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
+    pub schedule_paused_until: Option<chrono::DateTime<chrono::Utc>>,
     pub brightness_client: Retained<BrightnessSystemClient>,
     pub latest_brightness_schedule: Option<BrightnessSchedule>,
     pub blue_light_client: Retained<CBBlueLightClient>,
@@ -81,7 +97,7 @@ impl Default for AppState {
     fn default() -> Self {
         let supports_blue_light_reduction = OnceCell::new();
         let system_auto_dark_mode = check_auto_dark_mode_sys();
-        let (schedule_type, custom_schedule, last_used_schedule_type) =
+        let Config(schedule_type, custom_schedule, last_used_schedule_type, schedule_paused_until) =
             crate::config::load_config();
         let brightness_client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
         let schedule = get_brightness_schedule(&brightness_client);
@@ -104,6 +120,8 @@ impl Default for AppState {
             popup: None,
             start_picker: None,
             end_picker: None,
+
+            // read from config
             schedule_type: if system_auto_dark_mode {
                 ScheduleType::Disabled
             } else {
@@ -111,12 +129,16 @@ impl Default for AppState {
             },
             last_used_schedule_type,
             custom_schedule,
+            schedule_paused_until,
+
             brightness_client,
             latest_brightness_schedule: schedule,
             blue_light_client,
             night_shift_info,
+
             is_dark_mode: check_dark_mode_sys(),
             is_daytime,
+
             schedule_timer: None,
             schedule_timer_target: OnceCell::new(),
             poll_timer: None,

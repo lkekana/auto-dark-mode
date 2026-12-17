@@ -26,6 +26,7 @@ define_class!(
         #[unsafe(method(timerFired:))]
         fn timer_fired(&self, _timer: &NSTimer) {
             let state = self.ivars().clone();
+            state.borrow_mut().schedule_paused_until = None; // unpause
             simple_refresh(&state);
         }
     }
@@ -207,8 +208,10 @@ pub fn setup_poll_timer(state: &SharedState, mtm: MainThreadMarker) {
     }
 
     let interval = if state_mut.schedule_type == ScheduleType::Disabled {
+        info!("Using 5m poll interval for Disabled schedule");
         DISABLED_POLL_INTERVAL
     } else {
+        info!("Using 60s poll interval for active schedule");
         DEFAULT_POLL_INTERVAL
     };
 

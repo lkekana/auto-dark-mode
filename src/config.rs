@@ -1,4 +1,5 @@
 use crate::state::{AppState, ScheduleType};
+use chrono::{DateTime, Utc};
 use log::info;
 use objc2_foundation::NSBundle;
 use objc2_foundation::{NSUserDefaults, ns_string};
@@ -11,7 +12,14 @@ pub struct CustomSchedule {
     pub end_minute: u8,
 }
 
-pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
+pub struct Config(
+    pub ScheduleType,           // current schedule type
+    pub Option<CustomSchedule>, // custom schedule if set
+    pub ScheduleType,           // last used schedule type
+    pub Option<DateTime<Utc>>,  // schedule paused until
+);
+
+pub fn load_config() -> Config {
     let bundle = NSBundle::mainBundle();
     if let Some(id) = bundle.bundleIdentifier() {
         info!("Bundle ID: {}", id);
@@ -20,6 +28,29 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
     }
 
     let defaults = NSUserDefaults::standardUserDefaults();
+
+    // let schedule_renable_event_timestamp = defaults.doubleForKey(ns_string!("SchedulePausedUntil"));
+    let schedule_paused_until = if defaults
+        .objectForKey(ns_string!("SchedulePausedUntil"))
+        .is_some()
+    {
+        let schedule_renable_event_timestamp =
+            defaults.doubleForKey(ns_string!("ScheduleDisabledUntil"));
+        if schedule_renable_event_timestamp > 0.0 {
+            Some(DateTime::<Utc>::from_utc(
+                chrono::NaiveDateTime::from_timestamp_opt(
+                    schedule_renable_event_timestamp as i64,
+                    0,
+                )
+                .unwrap_or_else(|| chrono::NaiveDateTime::from_timestamp(0, 0)),
+                Utc,
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     // integerForKey returns 0 if the key doesn't exist.
     // so, SunsetSunrise is the default if the key doesn't exist or has an invalid value.
@@ -53,7 +84,12 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
         || end_hour > 23
         || end_minute > 59
     {
-        return (schedule_type, None, last_used_schedule_type);
+        return Config(
+            schedule_type,
+            None,
+            last_used_schedule_type,
+            schedule_paused_until,
+        );
     }
 
     let custom = Some(CustomSchedule {
@@ -63,7 +99,12 @@ pub fn load_config() -> (ScheduleType, Option<CustomSchedule>, ScheduleType) {
         end_minute,
     });
 
-    (schedule_type, custom, last_used_schedule_type)
+    Config(
+        schedule_type,
+        custom,
+        last_used_schedule_type,
+        schedule_paused_until,
+    )
 }
 
 pub fn save_config(state: &AppState) {
@@ -85,4 +126,13 @@ pub fn save_config(state: &AppState) {
         defaults.setInteger_forKey(c.end_hour as isize, ns_string!("CustomEndH"));
         defaults.setInteger_forKey(c.end_minute as isize, ns_string!("CustomEndM"));
     }
+
+    let schedule_paused_until_double = match state.schedule_paused_until {
+        Some(dt) => dt.timestamp() as f64 + (dt.timestamp_subsec_micros() as f64 / 1_000_000.0),
+        None => 0.0,
+    };
+    defaults.setDouble_forKey(
+        schedule_paused_until_double,
+        ns_string!("SchedulePausedUntil"),
+    );
 }
