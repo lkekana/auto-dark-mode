@@ -44,7 +44,6 @@ jobs:
         UNIVERSAL_DIR="target/release/bundle/osx-universal"
 
         mkdir -p "$UNIVERSAL_DIR/$APP_NAME.app/Contents/MacOS"
-        cp -R "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/Resources" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
         cp "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/Info.plist" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
 
         lipo -create \
