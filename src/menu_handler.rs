@@ -2,12 +2,15 @@
 
 use crate::appearance::toggle_dark_light_mode;
 use crate::event_handlers::simple_refresh;
+use crate::launch_agent;
+use crate::menu_builder::theme_toggle_item_title;
 use crate::state::{ScheduleType, SharedState};
+use log::{error, info};
 use objc2::DefinedClass;
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSApplication, NSMenuItem};
+use objc2_app_kit::{NSApplication, NSControlStateValueOff, NSControlStateValueOn, NSMenuItem};
 use objc2_foundation::{NSObjectProtocol, NSString};
 
 pub struct MenuHandlerIvars {
@@ -44,7 +47,7 @@ define_class!(
                 x if x == ScheduleType::CustomSchedule as i32 => ScheduleType::CustomSchedule,
                 x if x == ScheduleType::Disabled as i32 => ScheduleType::Disabled,
                 _ => {
-                    log::error!("Invalid schedule type tag: {}", sender.tag());
+                    error!("Invalid schedule type tag: {}", sender.tag());
                     eprintln!("Invalid schedule type tag: {}", sender.tag());
                     return;
                 }
@@ -59,11 +62,8 @@ define_class!(
         fn item_toggle_dark_light_mode(&self, sender: &NSMenuItem) {
             let state = self.ivars().state.clone();
             let new_mode = toggle_dark_light_mode(&state);
-            let new_mode_text = format!(
-                "Toggle {} Mode",
-                if new_mode { "Light" } else { "Dark" }
-            );
-            let new_mode_title = NSString::from_str(&new_mode_text);
+            let system_auto_dark_mode = state.borrow().system_auto_dark_mode;
+            let new_mode_title = NSString::from_str(&theme_toggle_item_title(new_mode, system_auto_dark_mode));
             sender.setTitle(&new_mode_title);
         }
 
@@ -73,7 +73,7 @@ define_class!(
             let previously_disable_until = state.borrow().schedule_paused_until;
             let new_schedule_paused_until = match previously_disable_until {
                 Some(dt) => {
-                    log::info!(
+                    info!(
                         "Re-enabling schedule (was paused until {})",
                         dt,
                     );
@@ -84,14 +84,14 @@ define_class!(
                     match next_event_time {
                         Some(dt) => {
                             toggle_dark_light_mode(&state);
-                            log::info!(
+                            info!(
                                 "Pausing schedule until next event at {}",
                                 dt
                             );
                             Some(dt)
                         }
                         None => {
-                            log::info!("No upcoming events found, dunno when to re-enable. Not doing anything.");
+                            info!("No upcoming events found, dunno when to re-enable. Not doing anything.");
                             None
                         }
                     }
@@ -100,6 +100,24 @@ define_class!(
             state.borrow_mut().schedule_paused_until = new_schedule_paused_until;
             crate::config::save_config(&state.borrow().clone());
             simple_refresh(&state);
+        }
+
+        #[unsafe(method(toggleOpenAtLogin:))]
+        fn item_toggle_open_at_login(&self, sender: &NSMenuItem) {
+            let launch_agent_enabled = launch_agent::is_enabled();
+            let result = if launch_agent_enabled {
+                info!("Disabling launch agent (open at login)");
+                launch_agent::disable()
+            } else {
+                info!("Enabling launch agent (open at login)");
+                launch_agent::enable()
+            };
+            if result.is_err() {
+                error!("Failed to toggle launch agent: {:?}", result);
+            }
+            else {
+                sender.setState(if launch_agent::is_enabled() { NSControlStateValueOn } else { NSControlStateValueOff });
+            }
         }
     }
 );

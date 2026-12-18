@@ -32,10 +32,6 @@ pub fn disable_dark_mode_sys() {
     unsafe { SLSSetAppearanceThemeLegacy(Bool::NO) };
 }
 
-pub fn enable_auto_dark_mode_sys() {
-    unsafe { SLSSetAppearanceThemeSwitchesAutomatically(Bool::YES) };
-}
-
 pub fn disable_auto_dark_mode_sys() {
     unsafe { SLSSetAppearanceThemeSwitchesAutomatically(Bool::NO) };
 }

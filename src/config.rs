@@ -37,14 +37,8 @@ pub fn load_config() -> Config {
         let schedule_renable_event_timestamp =
             defaults.doubleForKey(ns_string!("ScheduleDisabledUntil"));
         if schedule_renable_event_timestamp > 0.0 {
-            Some(DateTime::<Utc>::from_utc(
-                chrono::NaiveDateTime::from_timestamp_opt(
-                    schedule_renable_event_timestamp as i64,
-                    0,
-                )
-                .unwrap_or_else(|| chrono::NaiveDateTime::from_timestamp(0, 0)),
-                Utc,
-            ))
+            DateTime::from_timestamp(schedule_renable_event_timestamp as i64, 0)
+                .or_else(|| DateTime::from_timestamp(0, 0))
         } else {
             None
         }

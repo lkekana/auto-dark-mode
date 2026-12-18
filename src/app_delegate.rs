@@ -1,9 +1,10 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 use crate::event_handlers::simple_refresh;
+use crate::launch_agent;
 use crate::state::{AppState, ScheduleType, SharedState};
 use block2::RcBlock;
 use chrono::{DateTime, Local, Timelike};
-use log::{debug, info};
+use log::{debug, error, info};
 use objc2::DeclaredClass;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, ProtocolObject};
@@ -14,6 +15,7 @@ use objc2_app_kit::{
     NSDatePicker, NSDatePickerElementFlags, NSFont, NSPopUpButton, NSTextAlignment, NSTextField,
     NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
+use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn};
 use objc2_app_kit::{
     NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceScreensDidWakeNotification,
     NSWorkspaceSessionDidBecomeActiveNotification,
@@ -31,14 +33,14 @@ use std::cell::{OnceCell, RefCell};
 use std::ptr::NonNull;
 
 const WINDOW_WIDTH: f64 = 320.0;
-const WINDOW_HEIGHT: f64 = 210.0;
+const WINDOW_HEIGHT: f64 = 235.0;
 const LABEL_X: f64 = 20.0;
 const INPUT_X: f64 = 125.0;
 const INPUT_WIDTH: f64 = 180.0;
 const BUTTON_Y: f64 = 5.0;
-const MODE_ROW_Y: f64 = 170.0;
-const START_ROW_Y: f64 = 95.0;
-const END_ROW_Y: f64 = 60.0;
+const MODE_ROW_Y: f64 = 195.0;
+const START_ROW_Y: f64 = 120.0;
+const END_ROW_Y: f64 = 85.0;
 const BUTTON_WIDTH: f64 = 120.0;
 
 #[derive(Debug, Default)]
@@ -192,6 +194,9 @@ define_class!(
 
             let _ = self.ivars().nc_observers.set([tz_observer, sys_time_observer, day_changed_observer]);
             let _ = self.ivars().nc_shared_observers.set([display_wake_observer, sys_wake_observer, user_active_observer, theme_observer]);
+
+            // when working on the configure menu
+            // self.open_configure(sel!(openConfig:), None);
         }
     }
 
@@ -375,6 +380,33 @@ define_class!(
             start_picker.setEnabled(is_custom);
             end_picker.setEnabled(is_custom);
 
+            let title = ns_string!("Start app at login");
+
+            // Creates a standard macOS checkbox with an attached clickable label
+            let checkbox = unsafe {
+                NSButton::checkboxWithTitle_target_action(
+                    title,
+                    Some(self),
+                    Some(sel!(onCheckboxToggled:)),
+                    mtm,
+                )
+            };
+
+            // Set frame (or disable translatesAutoresizingMaskIntoConstraints for Auto Layout)
+            checkbox.setFrame(NSRect::new(
+                NSPoint::new(20.0, 40.0),
+                NSSize::new(200.0, 24.0),
+            ));
+
+            // Set initial state (Checked / Unchecked)
+            let start_at_login = launch_agent::is_enabled();
+            checkbox.setState(if start_at_login {
+                NSControlStateValueOn
+            } else {
+                NSControlStateValueOff
+            });
+            view.addSubview(&checkbox);
+
             // Save and Cancel Buttons
             let save_btn = unsafe {
                 NSButton::buttonWithTitle_target_action(
@@ -404,6 +436,7 @@ define_class!(
             ivars.state.borrow_mut().popup = Some(popup.clone());
             ivars.state.borrow_mut().start_picker = Some(start_picker.clone());
             ivars.state.borrow_mut().end_picker = Some(end_picker.clone());
+            ivars.state.borrow_mut().open_at_login_checkbox = Some(checkbox.clone());
 
             // Show the window.
             window.makeKeyAndOrderFront(None);
@@ -451,13 +484,14 @@ define_class!(
             info!("Save button clicked. Saving configuration...");
             let ivars = self.ivars();
 
-            let (popup, mut schedule_type, start_picker, end_picker) = {
+            let (popup, mut schedule_type, start_picker, end_picker, open_at_login_checkbox) = {
                 let state = ivars.state.borrow();
                 (
                     state.popup.clone(),
                     state.schedule_type,
                     state.start_picker.clone(),
                     state.end_picker.clone(),
+                    state.open_at_login_checkbox.clone()
                 )
             };
             if let Some(popup) = popup {
@@ -513,11 +547,34 @@ define_class!(
             }
             }
 
+            let open_at_login = launch_agent::is_enabled();
+            let open_at_login_checked =
+            if let Some(checkbox) = open_at_login_checkbox {
+                checkbox.state() == NSControlStateValueOn
+            } else {
+                false
+            };
+            if open_at_login != open_at_login_checked {
+                if open_at_login_checked {
+                    info!("Enabling launch agent (open at login)");
+                    if let Err(e) = launch_agent::enable() {
+                        error!("Failed to enable launch agent: {:?}", e);
+                        show_error_alert(self.mtm(), "Error", &format!("Failed to enable launch agent: {:?}", e));
+                    }
+                } else {
+                    info!("Disabling launch agent (open at login)");
+                    if let Err(e) = launch_agent::disable() {
+                        error!("Failed to disable launch agent: {:?}", e);
+                        show_error_alert(self.mtm(), "Error", &format!("Failed to disable launch agent: {:?}", e));
+                    }
+                }
+            }
+
             {
                 let state = ivars.state.borrow().clone();
                 crate::config::save_config(&state);
-            crate::menu_builder::update_menu(&state);
-        }
+                crate::menu_builder::update_menu(&state);
+            }
 
             let win = ivars.window.borrow().clone();
             if let Some(win) = win { win.close(); }
@@ -527,7 +584,14 @@ define_class!(
         fn cancel_config_clicked(&self, _sender: Option<&NSObject>) {
             let ivars = self.ivars();
             let win = ivars.window.borrow().clone();
-            if let Some(win) = win { win.close(); }        }
+            if let Some(win) = win { win.close(); }
+        }
+
+        #[unsafe(method(onCheckboxToggled:))]
+        fn on_checkbox_toggled(&self, sender: &NSButton) {
+            let checked = sender.state() == NSControlStateValueOn;
+            info!("Checkbox toggled: {}", if checked { "Checked" } else { "Unchecked" });
+        }
     }
 
     // SAFETY: `NSWindowDelegate` has no safety requirements.

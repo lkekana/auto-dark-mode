@@ -5,7 +5,7 @@ use chrono::{DateTime, Utc};
 use log::{error, info, warn};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};
-use objc2::{AnyThread, extern_class, extern_methods};
+use objc2::{extern_class, extern_methods};
 use objc2_foundation::{NSDate, NSDictionary, NSNumber, NSObjectProtocol, NSString, ns_string};
 use std::collections::HashMap;
 use std::fmt;
@@ -39,7 +39,6 @@ impl fmt::Debug for BrightnessSchedule {
 #[link(name = "CoreBrightness", kind = "framework")]
 unsafe extern "C" {}
 
-// Declare external Objective-C class
 extern_class!(
     #[unsafe(super(NSObject))]
     #[derive(Debug, PartialEq, Eq, Hash)]
@@ -48,30 +47,21 @@ extern_class!(
 
 unsafe impl NSObjectProtocol for BrightnessSystemClient {}
 
-// Bind methods needed
-extern_methods!(
-    unsafe impl BrightnessSystemClient {
-        #[unsafe(method_id(init))]
+impl BrightnessSystemClient {
+    extern_methods!(
+        #[unsafe(method(init))]
         pub fn init(this: Allocated<Self>) -> Retained<Self>;
 
         // Because the selector starts with "copy", objc2 automatically knows
         // it returns a +1 retained object.
-        #[unsafe(method_id(copyPropertyForKey:))]
+        #[unsafe(method(copyPropertyForKey:))]
         pub fn copy_property_for_key(&self, key: &NSString) -> Option<Retained<AnyObject>>;
-
-        // #[unsafe(method(registerNotificationBlock:forProperties:))]
-        // pub fn register_notification_block_for_properties(
-        //     &self,
-        //     callback: &block2::Block<dyn Fn()>,
-        //     properties: &NSArray<NSString>,
-        // );
-    }
-);
+    );
+}
 
 pub fn get_brightness_schedule(
     client: &Retained<BrightnessSystemClient>,
 ) -> Option<BrightnessSchedule> {
-    // let client = BrightnessSystemClient::init(BrightnessSystemClient::alloc());
     let key = ns_string!("BlueLightSunSchedule");
     let Some(prop) = client.copy_property_for_key(key) else {
         error!("Failed to retrieve BlueLightSunSchedule");

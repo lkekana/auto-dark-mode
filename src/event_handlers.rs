@@ -119,5 +119,5 @@ pub fn simple_refresh(state: &SharedState) {
     update_menu(&latest_state);
 
     let runtime = start.elapsed();
-    log::debug!("Poll refresh completed in {:?}", runtime);
+    debug!("Poll refresh completed in {:?}", runtime);
 }

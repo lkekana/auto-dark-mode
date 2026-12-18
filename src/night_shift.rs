@@ -1,8 +1,9 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
+use log::{debug, error, warn};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{Bool, NSObject};
-use objc2::{AnyThread, Encode, Encoding, RefEncode, extern_class, extern_methods};
+use objc2::{Encode, Encoding, RefEncode, extern_class, extern_methods};
 use objc2_foundation::NSObjectProtocol;
 use std::cell::OnceCell;
 
@@ -92,9 +93,9 @@ extern_class!(
 
 unsafe impl NSObjectProtocol for CBBlueLightClient {}
 
-extern_methods!(
-    unsafe impl CBBlueLightClient {
-        #[unsafe(method_id(init))]
+impl CBBlueLightClient {
+    extern_methods!(
+        #[unsafe(method(init))]
         pub fn init(this: Allocated<Self>) -> Retained<Self>;
 
         #[unsafe(method(supportsBlueLightReduction))]
@@ -102,8 +103,8 @@ extern_methods!(
 
         #[unsafe(method(getBlueLightStatus:))]
         pub unsafe fn get_blue_light_status(&self, status: *mut BlueLightStatus) -> bool;
-    }
-);
+    );
+}
 
 pub fn get_night_shift_info(
     client: &Retained<CBBlueLightClient>,
@@ -112,17 +113,17 @@ pub fn get_night_shift_info(
     let blue_light_reduction_supported = supports_blue_light_reduction
         .get_or_init(|| CBBlueLightClient::supports_blue_light_reduction());
     if !*blue_light_reduction_supported {
-        log::warn!("Night Shift is not supported on this device.");
+        warn!("Night Shift is not supported on this device.");
         return None;
     }
 
     let mut status = BlueLightStatus::default();
     let ok = unsafe { client.get_blue_light_status(&mut status) };
     if !ok {
-        log::error!("Failed to get Night Shift status.");
+        error!("Failed to get Night Shift status.");
         return None;
     }
-    log::debug!("Night Shift status: {:?}", status);
+    debug!("Night Shift status: {:?}", status);
     // println!("Night Shift status: {:?}", status);
     // println!(
     //     "Night Shift Info. Enabled: {}, Active: {}",

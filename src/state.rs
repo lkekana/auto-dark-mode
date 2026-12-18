@@ -8,7 +8,7 @@ use crate::scheduler::{PollTarget, TimerTarget};
 use log::info;
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSDatePicker, NSMenu, NSPopUpButton, NSStatusItem};
+use objc2_app_kit::{NSButton, NSDatePicker, NSMenu, NSPopUpButton, NSStatusItem};
 use objc2_foundation::NSTimer;
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
@@ -55,9 +55,11 @@ pub struct AppState {
     pub system_auto_dark_mode: bool,
     pub status_item: OnceCell<Retained<NSStatusItem>>,
     pub schedule_submenu: OnceCell<Retained<NSMenu>>,
+    pub manual_submenu: OnceCell<Retained<NSMenu>>,
     pub popup: Option<Retained<NSPopUpButton>>,
     pub start_picker: Option<Retained<NSDatePicker>>,
     pub end_picker: Option<Retained<NSDatePicker>>,
+    pub open_at_login_checkbox: Option<Retained<NSButton>>,
     pub schedule_type: ScheduleType,
     pub last_used_schedule_type: ScheduleType,
     pub custom_schedule: Option<CustomSchedule>,
@@ -115,11 +117,17 @@ impl Default for AppState {
         Self {
             supports_blue_light_reduction,
             system_auto_dark_mode,
+
+            // status menu
             status_item: OnceCell::new(),
             schedule_submenu: OnceCell::new(),
+            manual_submenu: OnceCell::new(),
+
+            // configure window
             popup: None,
             start_picker: None,
             end_picker: None,
+            open_at_login_checkbox: None,
 
             // read from config
             schedule_type: if system_auto_dark_mode {

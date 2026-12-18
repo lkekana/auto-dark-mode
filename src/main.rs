@@ -5,6 +5,7 @@ mod appearance;
 mod brightness;
 mod config;
 mod event_handlers;
+mod launch_agent;
 mod menu_builder;
 mod menu_handler;
 mod night_shift;
@@ -13,8 +14,8 @@ mod state;
 mod utils;
 
 use log::info;
+use objc2::MainThreadMarker;
 use objc2::runtime::ProtocolObject;
-use objc2::{MainThreadMarker, MainThreadOnly, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSStatusBar, NSVariableStatusItemLength,
 };

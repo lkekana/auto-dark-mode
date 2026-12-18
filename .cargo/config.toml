@@ -3,3 +3,6 @@ rustflags = ["-C", "link-arg=-F/System/Library/PrivateFrameworks"]
 
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "link-arg=-F/System/Library/PrivateFrameworks"]
+
+[env]
+OS_ACTIVITY_DT_MODE = "1"
