@@ -29,7 +29,6 @@ pub fn load_config() -> Config {
 
     let defaults = NSUserDefaults::standardUserDefaults();
 
-    // let schedule_renable_event_timestamp = defaults.doubleForKey(ns_string!("SchedulePausedUntil"));
     let schedule_paused_until = if defaults
         .objectForKey(ns_string!("SchedulePausedUntil"))
         .is_some()

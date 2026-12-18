@@ -17,7 +17,6 @@ pub struct MenuHandlerIvars {
     state: SharedState,
 }
 
-// Define an Objective-C target class to handle menu item clicks
 define_class!(
     #[unsafe(super(NSObject))]
     #[name = "ADMMenuHandler"]

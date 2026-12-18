@@ -267,14 +267,13 @@ pub fn pause_toggle_item_title(state: &AppState) -> String {
                 )
             }
         }
-        // ScheduleType::CustomSchedule => "Next Custom Schedule Event".to_string(),
         ScheduleType::CustomSchedule => {
             if let Some(custom) = &state.custom_schedule {
                 let next_event = next_custom_schedule_time(custom, Local::now());
                 let time_str = next_event
                     .map(|dt| dt.with_timezone(&Local).format("%H:%M").to_string())
                     .unwrap_or_else(|| "Unknown".to_string());
-                (format!("Until {}", time_str), time_str.into())
+                (format!("Until {}", time_str), time_str)
             } else {
                 (
                     "Until Next Custom Schedule Event (Schedule Unavailable)".to_string(),
@@ -354,7 +353,6 @@ pub fn build_menu(
         if let Some(info) = &night_shift_info {
             if info.schedule_is_off {
                 debug!("Night Shift schedule_is_off: {}", info.schedule_is_off);
-                // println!("Night Shift schedule_is_off: {}", info.schedule_is_off);
                 info!(
                     "Night Shift Sync menu item is disabled due to Night Shift being off or system auto dark mode being enabled"
                 );

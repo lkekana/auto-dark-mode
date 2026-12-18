@@ -1,0 +1,85 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: "rustfmt, clippy"
+        targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+    - name: Cache Rust dependencies
+      uses: Swatinem/rust-cache@v2
+
+    - name: Format Check
+      run: cargo fmt --check
+
+    - name: Lint Check
+      run: cargo clippy -- -D warnings
+
+    # - name: Run Tests
+    #   run: cargo test --all-targets --all-features
+
+    - name: Install cargo-bundle
+      run: cargo install cargo-bundle
+
+    - name: Build Apple Silicon and Intel binaries
+      run: |
+        cargo bundle --release --target aarch64-apple-darwin
+        cargo bundle --release --target x86_64-apple-darwin
+
+    - name: Create Universal binary
+      run: |
+        APP_NAME="Auto Dark Mode"
+        UNIVERSAL_DIR="target/release/bundle/osx-universal"
+
+        mkdir -p "$UNIVERSAL_DIR/$APP_NAME.app/Contents/MacOS"
+        cp -R "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/Resources" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
+        cp "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/Info.plist" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
+
+        lipo -create \
+          "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
+          "target/release/x86_64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
+          -output "$UNIVERSAL_DIR/$APP_NAME.app/Contents/MacOS/auto-dark-mode"
+
+    - name: Create DMGs
+      run: |
+        APP_NAME="Auto Dark Mode"
+        mkdir -p dist
+
+        # Apple Silicon DMG
+        hdiutil create -volname "$APP_NAME" \
+          -srcfolder "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app" \
+          -ov -format UDZO "dist/Auto-Dark-Mode-Apple-Silicon.dmg"
+
+        # Intel (x86_64) DMG
+        hdiutil create -volname "$APP_NAME" \
+          -srcfolder "target/release/x86_64-apple-darwin/bundle/osx/$APP_NAME.app" \
+          -ov -format UDZO "dist/Auto-Dark-Mode-Intel.dmg"
+
+        # Universal DMG
+        hdiutil create -volname "$APP_NAME" \
+          -srcfolder "target/release/bundle/osx-universal/$APP_NAME.app" \
+          -ov -format UDZO "dist/Auto-Dark-Mode-Universal.dmg"
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: Auto-Dark-Mode-macOS
+        path: dist/*.dmg
+
+    - name: Create Release
+      uses: softprops/action-gh-release@v1
+      if: startsWith(github.ref, 'refs/tags/')
+      with:
+          files: dist/*.dmg

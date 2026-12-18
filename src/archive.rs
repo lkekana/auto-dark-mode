@@ -17,10 +17,12 @@ pub fn check_dark_mode_obj2(mtm: MainThreadMarker) -> bool {
     false
 }
 
+// from brightness.rs
 pub fn enable_auto_dark_mode_sys() {
     unsafe { SLSSetAppearanceThemeSwitchesAutomatically(Bool::YES) };
 }
 
+// from errors.rs
 use block2::RcBlock;
 use objc2_app_kit::{NSAlert, NSAlertStyle, NSModalResponse, NSWindow};
 use objc2_foundation::{MainThreadMarker, NSString, ns_string};

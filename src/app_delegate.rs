@@ -241,7 +241,6 @@ define_class!(
             // };
 
             // SAFETY: We disable releasing when closed below.
-            // Create Window
             let window = unsafe {
                 NSWindow::initWithContentRect_styleMask_backing_defer(
                     NSWindow::alloc(mtm),
@@ -382,7 +381,6 @@ define_class!(
 
             let title = ns_string!("Start app at login");
 
-            // Creates a standard macOS checkbox with an attached clickable label
             let checkbox = unsafe {
                 NSButton::checkboxWithTitle_target_action(
                     title,
@@ -391,14 +389,11 @@ define_class!(
                     mtm,
                 )
             };
-
-            // Set frame (or disable translatesAutoresizingMaskIntoConstraints for Auto Layout)
             checkbox.setFrame(NSRect::new(
                 NSPoint::new(20.0, 40.0),
                 NSSize::new(200.0, 24.0),
             ));
 
-            // Set initial state (Checked / Unchecked)
             let start_at_login = launch_agent::is_enabled();
             checkbox.setState(if start_at_login {
                 NSControlStateValueOn
@@ -445,7 +440,6 @@ define_class!(
             // self.ivars().window.set(window).unwrap();
 
             // app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-
             *ivars.window.borrow_mut() = Some(window);
 
             // Activate the application.
@@ -617,8 +611,6 @@ define_class!(
 
 impl Delegate {
     pub fn new(mtm: MainThreadMarker, state: SharedState) -> Retained<Self> {
-        // let this = Self::alloc(mtm).set_ivars(AppDelegateIvars::default());
-        // let this = mtm.alloc().set_ivars(AppDelegateIvars { state });
         let this = mtm.alloc().set_ivars(AppDelegateIvars {
             window: RefCell::new(None),
             state,

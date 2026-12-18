@@ -22,3 +22,17 @@ chrono = "0.4.45"
 oslog = "0.2.0"
 log = "0.4.35"
 dirs = "7.0.0"
+
+[package.metadata.bundle]
+name = "Auto Dark Mode"
+identifier = "com.lkekana.autodarkmode"
+# icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png"]
+version = "0.1.0"
+resources = ["assets"]
+copyright = "Copyright (c) 2026. All rights reserved."
+short_description = "Automatically switches macOS appearance based on sunset/sunrise or Night Shift"
+
+[package.metadata.bundle.osx]
+minimum_system_version = "10.15"
+# Add LSUIElement to hide from Dock
+info_plist_exts = ["packaging/Info.plist.extra"]

@@ -80,7 +80,6 @@ pub enum NightShiftSchedule {
 
 #[derive(Debug, Clone, Copy)]
 pub struct NightShiftInfo {
-    // pub is_warming: bool,
     pub schedule_is_off: bool,
     pub schedule: NightShiftSchedule,
 }
@@ -124,12 +123,6 @@ pub fn get_night_shift_info(
         return None;
     }
     debug!("Night Shift status: {:?}", status);
-    // println!("Night Shift status: {:?}", status);
-    // println!(
-    //     "Night Shift Info. Enabled: {}, Active: {}",
-    //     status.enabled.as_bool(),
-    //     status.active.as_bool()
-    // );
 
     let schedule = match status.mode {
         0 => NightShiftSchedule::Off,
@@ -142,7 +135,6 @@ pub fn get_night_shift_info(
     };
 
     Some(NightShiftInfo {
-        // is_warming: status.enabled.as_bool(),
         schedule_is_off: matches!(schedule, NightShiftSchedule::Off),
         schedule,
     })
