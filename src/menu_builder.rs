@@ -13,7 +13,6 @@ use objc2::rc::Retained;
 use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{NSControlStateValueOff, NSControlStateValueOn, NSMenu, NSMenuItem};
 use objc2_foundation::{NSString, ns_string};
-use std::fmt::format;
 
 pub const NEXT_EVENT_ITEM_TAG: isize = 9999;
 pub const THEME_TOGGLE_ITEM_ITAG: isize = 9998;

@@ -57,8 +57,8 @@ pub fn theme_update_needed(state: &AppState) -> bool {
                 } else {
                     now_mins >= start_mins || now_mins < end_mins
                 };
-                return should_be_dark_mode && !is_dark_mode
-                    || !should_be_dark_mode && is_dark_mode;
+
+                should_be_dark_mode && !is_dark_mode || !should_be_dark_mode && is_dark_mode
             } else {
                 false
             }

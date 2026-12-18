@@ -36,3 +36,6 @@ short_description = "Automatically switches macOS appearance based on sunset/sun
 minimum_system_version = "10.15"
 # Add LSUIElement to hide from Dock
 info_plist_exts = ["packaging/Info.plist.extra"]
+
+[lints.clippy]
+collapsible_if = "allow"

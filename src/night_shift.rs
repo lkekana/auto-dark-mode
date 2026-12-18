@@ -105,6 +105,7 @@ impl CBBlueLightClient {
     );
 }
 
+#[allow(clippy::redundant_closure)]
 pub fn get_night_shift_info(
     client: &Retained<CBBlueLightClient>,
     supports_blue_light_reduction: &OnceCell<bool>,

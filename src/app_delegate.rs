@@ -1,4 +1,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
+#![allow(unused_imports)]
+
 use crate::event_handlers::simple_refresh;
 use crate::launch_agent;
 use crate::state::{AppState, ScheduleType, SharedState};
