@@ -20,6 +20,8 @@ jobs:
 
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2
+      with:
+        cache-on-failure: true
 
     - name: Format Check
       run: cargo fmt --check
@@ -44,31 +46,32 @@ jobs:
         UNIVERSAL_DIR="target/release/bundle/osx-universal"
 
         mkdir -p "$UNIVERSAL_DIR/$APP_NAME.app/Contents/MacOS"
-        cp "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/Info.plist" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
+        cp "target/aarch64-apple-darwin/release/bundle/osx/$APP_NAME.app/Contents/Info.plist" "$UNIVERSAL_DIR/$APP_NAME.app/Contents/"
 
         lipo -create \
-          "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
-          "target/release/x86_64-apple-darwin/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
+          "target/aarch64-apple-darwin/release/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
+          "target/x86_64-apple-darwin/release/bundle/osx/$APP_NAME.app/Contents/MacOS/auto-dark-mode" \
           -output "$UNIVERSAL_DIR/$APP_NAME.app/Contents/MacOS/auto-dark-mode"
 
     - name: Create DMGs
       run: |
         APP_NAME="Auto Dark Mode"
+        UNIVERSAL_DIR="target/release/bundle/osx-universal"
         mkdir -p dist
 
         # Apple Silicon DMG
         hdiutil create -volname "$APP_NAME" \
-          -srcfolder "target/release/aarch64-apple-darwin/bundle/osx/$APP_NAME.app" \
+          -srcfolder "target/aarch64-apple-darwin/release/bundle/osx/$APP_NAME.app" \
           -ov -format UDZO "dist/Auto-Dark-Mode-Apple-Silicon.dmg"
 
         # Intel (x86_64) DMG
         hdiutil create -volname "$APP_NAME" \
-          -srcfolder "target/release/x86_64-apple-darwin/bundle/osx/$APP_NAME.app" \
+          -srcfolder "target/x86_64-apple-darwin/release/bundle/osx/$APP_NAME.app" \
           -ov -format UDZO "dist/Auto-Dark-Mode-Intel.dmg"
 
         # Universal DMG
         hdiutil create -volname "$APP_NAME" \
-          -srcfolder "target/release/bundle/osx-universal/$APP_NAME.app" \
+          -srcfolder "$UNIVERSAL_DIR/$APP_NAME.app" \
           -ov -format UDZO "dist/Auto-Dark-Mode-Universal.dmg"
 
     - name: Upload artifacts
